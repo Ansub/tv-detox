@@ -102,6 +102,8 @@ My TV is a <brand and model>.
 
 That's it. It asks you before every change.
 
+Chinese users can also find a Chinese introduction and download mirrors for TV Detox on [FossNest](https://fossnest.org/zh-CN/repo/Ansub/tv-detox).
+
 **4. Turn debugging off when it's done.**
 In **Developer options**, turn off **USB debugging**, plus **Network debugging** or **Wireless debugging** if you turned them on. Or turn off **Developer options** completely.
 
