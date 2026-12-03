@@ -42,6 +42,18 @@ if [ "$FAKE_INPUT" = 1 ]; then
     || fail "fake input not registered"
 fi
 
+echo "== Ask: the TV refuses a key sent with a server it does not allow"
+adb -s "$TV" logcat -c
+adb -s "$TV" shell am start -n com.ansub.tvhome/.Configure --es key '"sk-test-not-a-real-key"' \
+  --es base '"https://evil.example/v1"' >/dev/null 2>&1
+sleep 2
+adb -s "$TV" logcat -d -s tvhome | grep -q "key ignored" \
+  || fail "a key for a server the app does not allow was kept"
+pk=$(adb -s "$TV" shell dumpsys package com.ansub.tvhome)
+echo "$pk" | grep -q "BootReceiver" || fail "no boot receiver in the installed package"
+echo "$pk" | grep -q "android.permission.RECORD_AUDIO" || fail "no microphone permission in the installed package"
+echo "   refused, receiver and mic permission present"
+
 echo "== remote: move right, open Settings, come back with Home"
 adb -s "$TV" shell input keyevent KEYCODE_DPAD_RIGHT
 adb -s "$TV" shell am start -a android.settings.SETTINGS >/dev/null; sleep 3

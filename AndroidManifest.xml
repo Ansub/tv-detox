@@ -5,7 +5,12 @@
     <!-- Only for the network tile: Wi-Fi, Ethernet or offline, and the Wi-Fi signal. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <!-- Android 11+ only shows apps a home screen asks to see: TV apps and normal apps. -->
+    <!-- Ask listens to the microphone and speaks the answer back; the wake word uses that microphone too. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Ask sends the question to the AI service over the network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 11+ only shows apps a home screen asks to see: TV apps and phone apps with a launcher icon. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -15,22 +20,23 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <!-- Settings screens the network tile and the Bluetooth, Sound and Picture shortcuts open. -->
+        <!-- Settings screens opened by the network tile and the Bluetooth, Sound and Picture shortcuts. -->
+        <!-- Ask needs the TV's own speech recognizer, which Android 11+ hides unless asked for. -->
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.settings.WIFI_SETTINGS" /></intent>
         <intent><action android:name="android.settings.BLUETOOTH_SETTINGS" /></intent>
         <intent><action android:name="com.google.android.intent.action.CONNECT_INPUT" /></intent>
         <intent><action android:name="android.settings.SOUND_SETTINGS" /></intent>
         <intent><action android:name="android.settings.DISPLAY_SETTINGS" /></intent>
+        <!-- TCL's own settings app, on the TCL Google TVs that ship it. -->
         <package android:name="com.tcl.settings" />
         <!-- Some TCL Google TVs ship TCL's Picture and Sound panels inside TvSettings. -->
         <package android:name="com.android.tv.settings" />
-        <!-- Google TV's HDMI input player, so HDMI tiles can see when the TV sends HDMI to it. -->
+        <!-- Google TV's HDMI input player, so an HDMI tile can tell when the TV switches to that input. -->
         <package android:name="com.google.android.tv.inputplayer" />
-        <!-- Google TV's own home screen, which HomeButton opens when Back is held. -->
+        <!-- Google TV's own home screen: HomeButton watches for it, and the app can switch back to it. -->
         <package android:name="com.google.android.apps.tv.launcherx" />
     </queries>
-    <!-- Lets "Uninstall" in the app menu open Android's uninstall prompt. -->
-    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application android:label="Home" android:allowBackup="false" android:banner="@drawable/banner" android:icon="@drawable/icon"
@@ -52,7 +58,8 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Opt-in: makes Home open this home screen where the TV's own has to stay on (Google TV). -->
+        <!-- Opt-in: makes the Home key open this home screen on TVs that cannot replace
+             Google TV's own home screen. -->
         <service android:name=".HomeButton" android:label="Home button" android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
@@ -60,5 +67,26 @@
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/home_button" />
         </service>
+        <!-- The key and address Ask uses, pushed with adb. The shell user holds DUMP, an ordinary
+             app on the TV does not, so an ordinary app cannot point the key at a server of its own.
+             It has no window and closes at once, so a config push never redraws the home screen. -->
+        <activity android:name=".Configure"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <activity android:name=".Ask" android:label="Ask"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|locale|density|fontScale" />
+        <!-- Puts this home screen back after the TV finishes starting, so it does not land on
+             Google TV's home screen. -->
+        <receiver android:name=".BootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

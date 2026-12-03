@@ -105,6 +105,24 @@ That's it. It asks you before every change.
 **4. Turn debugging off when it's done.**
 In **Developer options**, turn off **USB debugging**, plus **Network debugging** or **Wireless debugging** if you turned them on. Or turn off **Developer options** completely.
 
+### Ask screen (optional)
+
+The home screen has an **Ask** tile for children. Press it, say a question, and the TV answers out loud, then listens for the next one. Back leaves.
+
+Ask needs a key from an AI service. The key stays on the TV and is only sent to that service:
+
+```sh
+OPENAI_KEY=sk-... sh install.sh <TV_IP>
+```
+
+Without a key the tile still opens and tells you a grown-up needs to add one. Pressing the tile uses the microphone for that conversation only. Nothing listens while the home screen sits idle unless you opt in:
+
+```sh
+WAKE=on sh install.sh <TV_IP>
+```
+
+That makes the TV answer to the word "tv" while the home screen is in front, and the microphone light blinks while it waits. A plain `install.sh` run switches it back off.
+
 ### Notes and warnings
 
 > [!WARNING]

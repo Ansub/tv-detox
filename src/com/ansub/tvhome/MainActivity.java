@@ -91,6 +91,7 @@ public class MainActivity extends Activity {
     private static final String PLAY_STORE = "com.android.vending";
     private static final String SETTINGS = "settings";
     private static final String ADD = "add";
+    private static final String ASK = "ask";
     private static final String[] EDIT_ITEMS = {"Move", "Replace", "Remove from home", "Uninstall"};
     private static final String[] EDIT_ITEMS_SYSTEM = {"Move", "Replace", "Remove from home", "App info"};
     private static final int PER_ROW = 6, MAX_INPUTS = 4;
@@ -107,6 +108,9 @@ public class MainActivity extends Activity {
     // and the clock override ("12" or "24"; absent follows the TV).
     private static final String PREF_INPUT_NAMES = "inputnames", PREF_HIDDEN_INPUTS = "hiddeninputs";
     private static final String PREF_CLOCK = "clock", PREF_FAKE_INPUTS = "fakeinputs";
+    // Asking for the microphone happens once, so a refused prompt is not shown again on every resume.
+    private static final String PREF_ASKED_MIC = "askedmic";
+    private static final int MIC_CODE = 7;
     // The throwaway input install.sh adds with FAKE_INPUT=1. It has no HDMI port behind it; it is
     // there so an emulator, which has no inputs of its own, still has a tile to test with.
     private static final String FAKE_INPUT_PKG = "com.ansub.fakeinput";
@@ -154,7 +158,7 @@ public class MainActivity extends Activity {
     };
     private float scale = 1f;
 
-    private static Typeface regular, semibold;
+    static Typeface regular, semibold; // package-wide: Ask draws its words in the same type
 
     private FrameLayout root; // the page, inside a vertical scroller
     private int tileW, tileH, gridTop; // app grid geometry, set by buildTiles
@@ -171,6 +175,7 @@ public class MainActivity extends Activity {
     // The tile OK went down on. An app that closes on OK's key-down (Netflix's "Exit") hands the matching
     // key-up to the tile still focused here, so a key-up only opens the app it went down on (#30).
     private String okDownKey;
+    private Wake wake; // listens for "tv" while this screen is in front; off unless asked
 
     // Apps installed, removed or updated. This often lands once Home is already back in front (an app
     // uninstalled from the menu is gone only after Android's prompt has closed), so catch up then.
@@ -243,7 +248,8 @@ public class MainActivity extends Activity {
         f.addAction(Intent.ACTION_PACKAGE_REMOVED);
         f.addAction(Intent.ACTION_PACKAGE_CHANGED);
         f.addDataScheme("package");
-        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(packagesChanged, f, Context.RECEIVER_EXPORTED);
+        // Package installs are system broadcasts, so a receiver other apps cannot address is enough.
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(packagesChanged, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(packagesChanged, f);
 
         ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -355,6 +361,9 @@ public class MainActivity extends Activity {
         View f = getCurrentFocus();
         if (f == null && !tiles.isEmpty()) tiles.get(0).requestFocus();
         HomeButton.onHomeResumed(this); // back on this home screen: Home comes here again
+        // Off by default: the TV's microphone light blinks while it listens for "tv", so it is
+        // turned on only when asked (install.sh with WAKE=on, or --es wake on).
+        if (prefs().getBoolean(Ask.WAKE, false) && micAllowed()) startWake();
         // Only counted as opened once it has stayed up a moment, so a crash right after opening still
         // counts as a failed launch.
         getWindow().getDecorView().postDelayed(homeOk, 1500);
@@ -362,9 +371,44 @@ public class MainActivity extends Activity {
 
     private final Runnable homeOk = () -> HomeButton.onHomeOk(this);
 
+    // The TV's speech recognition will not listen without the mic permission.
+    private boolean micAllowed() {
+        return android.os.Build.VERSION.SDK_INT < 23
+                || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    // Ask opens only after the microphone question is answered: the question is asked once, so a
+    // screen started in the same tick could come up while a lost prompt never asks again.
+    private void openAsk() {
+        if (micAllowed() || prefs().getBoolean(PREF_ASKED_MIC, false)) {
+            showAsk();
+            return;
+        }
+        prefs().edit().putBoolean(PREF_ASKED_MIC, true).apply();
+        requestPermissions(new String[] {android.Manifest.permission.RECORD_AUDIO}, MIC_CODE);
+    }
+
+    private void showAsk() {
+        startActivity(new Intent(this, Ask.class));
+    }
+
+    private void startWake() {
+        if (wake == null) wake = new Wake(this, () -> open(ASK));
+        wake.start();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] granted) {
+        if (code != MIC_CODE) return;
+        showAsk(); // Ask says it cannot hear when refused, rather than the tile doing nothing
+        if (granted.length > 0 && granted[0] == PackageManager.PERMISSION_GRANTED
+                && prefs().getBoolean(Ask.WAKE, false)) startWake();
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
+        if (wake != null) wake.stop(); // never listen to what is playing behind another app
         // Left normally (an app or Settings opened), so it didn't crash.
         getWindow().getDecorView().removeCallbacks(homeOk);
         HomeButton.onHomeOk(this);
@@ -546,16 +590,17 @@ public class MainActivity extends Activity {
             addTile(root, pkg, label, banner, null, icon, gridX(i), gridY(i), w, h);
         }
 
-        // Bottom row: Play Store, HDMI inputs, Settings and Add app, six at most.
+        // Bottom row: Play Store, HDMI inputs, Ask, Settings and Add app, six at most.
         int col = 0;
         boolean store = !apps.contains(PLAY_STORE) && launchIntent(pm, PLAY_STORE) != null;
         List<TvInputInfo> inputs = hdmiInputs();
-        int room = PER_ROW - 2 - (store ? 1 : 0);
+        int room = PER_ROW - 3 - (store ? 1 : 0);
         if (inputs.size() > room) inputs = inputs.subList(0, room);
         if (store)
             addTile(root, PLAY_STORE, "Play Store", null, LineIcon.PLAY, null, m + col++ * (w + g), bottomTop, w, h);
         for (TvInputInfo in : inputs)
             addTile(root, in.getId(), inputLabel(in), null, LineIcon.HDMI, null, m + col++ * (w + g), bottomTop, w, h);
+        addTile(root, ASK, "Ask", null, LineIcon.MIC, null, m + col++ * (w + g), bottomTop, w, h);
         addTile(root, SETTINGS, Strings.t("Settings"), null, LineIcon.SETTINGS, null, m + col++ * (w + g), bottomTop, w, h);
         addTile(root, ADD, Strings.t("Add app"), null, LineIcon.PLUS, null, m + col * (w + g), bottomTop, w, h);
 
@@ -773,6 +818,9 @@ public class MainActivity extends Activity {
         Intent i;
         if (ADD.equals(key)) {
             showAddMenu(-1);
+            return;
+        } else if (ASK.equals(key)) {
+            openAsk();
             return;
         } else if (SETTINGS.equals(key)) {
             // A box has no screen of its own to dim: its picture is the TV's, on the TV's remote. On NVIDIA

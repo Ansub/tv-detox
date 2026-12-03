@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown on the TV's accessibility screen, where someone turns this service on. -->
+    <string name="home_button_description">Watches for Google TV\'s home screen, then opens this app\'s home screen over it, including after a restart. Switch it off at any time. It cannot see your key presses or read anything on screen.</string>
+</resources>
