@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- HomeButton: only sees when Google TV's home screen opens. It can't see keys or read what's on screen. -->
+<!-- HomeButton: sees only window changes from Google TV's home app, and acts only when its home
+     screen opens. It cannot see keys or read what is on screen. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
+    android:description="@string/home_button_description"
     android:canRetrieveWindowContent="false"
     android:packageNames="com.google.android.apps.tv.launcherx"
     android:notificationTimeout="0" />

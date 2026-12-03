@@ -5,6 +5,9 @@
 #   sh install.sh <TV_IP> "com.netflix.ninja,com.google.android.youtube.tv"
 #   sh install.sh <TV_IP> "" "bluetooth,sound,picture"   adds settings shortcuts by the clock
 #   CLOCK=24 sh install.sh <TV_IP>               24-hour clock (12, 24, or auto for the TV's own)
+#   OPENAI_KEY=sk-... sh install.sh <TV_IP>      adds the Ask screen's key (kept on the TV only)
+#   WAKE=on sh install.sh <TV_IP>                let the TV answer to the word "tv" (off by default:
+#                                                the microphone light blinks while it listens)
 #   FAKE_INPUT=1 sh install.sh <emulator>        testing only: add a throwaway TV input, so an
 #                                                emulator with no HDMI ports still has one to draw
 #
@@ -15,8 +18,32 @@
 set -e
 cd "$(dirname "$0")"
 
-TARGET="$1"; APPS="$2"; QUICK="$3"
-[ -n "$TARGET" ] || { echo "Usage: sh install.sh <TV_IP> [\"app1,app2,...\"] [\"bluetooth,sound,picture\"]" >&2; exit 1; }
+TARGET="$1"; APPS="$2"; QUICK="$3"; KEY=${OPENAI_KEY:-}; AI_BASE=${AI_BASE:-}; AI_MODEL=${AI_MODEL:-}
+[ -n "$TARGET" ] || { echo "Usage: OPENAI_KEY=sk-... [AI_BASE=https://...] [AI_MODEL=...] sh install.sh <TV_IP> [\"app1,app2,...\"] [\"bluetooth,sound,picture\"]" >&2; exit 1; }
+# All of these go through the TV's shell inside double quotes, so a quote mark, $, ` or \ would break
+# out. A line break cannot break out, but it would ride inside the value and break the request later.
+case "$APPS$QUICK$KEY$AI_BASE$AI_MODEL" in *[\"\$\`\\]*|*'
+'*) echo "The app list, key or AI address has a quote mark, dollar sign, backtick, backslash or line break, which the TV can't take. Remove it and run again." >&2; exit 1 ;; esac
+case "$AI_BASE" in ''|https://*) ;; *) echo "AI_BASE must start with https://." >&2; exit 1 ;; esac
+# The app only sends a key to these two hosts, so anything else would be dropped on the TV and this
+# script would still say it worked. The host is compared exactly, path and port included.
+_ai_host=${AI_BASE#https://}
+_ai_host=${_ai_host%%/*}
+case "$_ai_host" in
+  ''|api.openai.com|api.openai.com:443|opencode.ai|opencode.ai:443) ;;
+  *) echo "AI_BASE must be https://api.openai.com or https://opencode.ai (what the app is allowed to use)." >&2; exit 1 ;;
+esac
+# The app's default model is OpenAI's. Sending it to another provider fails every question, and the
+# screen can only say it could not get an answer.
+case "$_ai_host" in
+  opencode.ai*) [ -n "$AI_MODEL" ] || { echo "opencode.ai needs AI_MODEL too, for example AI_MODEL=deepseek-v4.1-flash." >&2; exit 1; } ;;
+esac
+# The app refuses a longer key, and a refused key would be another silent "done".
+[ ${#KEY} -le 200 ] || { echo "That key is longer than 200 characters, so the TV would refuse it. Check the key and run again." >&2; exit 1; }
+# The TV drops an address or model name over these lengths, and without the address it also drops
+# the key. Saying so here beats an install that reports success and an Ask screen with no key.
+[ ${#AI_BASE} -le 120 ] || { echo "That AI address is longer than 120 characters, so the TV would drop it." >&2; exit 1; }
+[ ${#AI_MODEL} -le 60 ] || { echo "That model name is longer than 60 characters, so the TV would drop it." >&2; exit 1; }
 command -v adb >/dev/null 2>&1 || {
   echo "adb is missing. Install it first:" >&2
   echo "  Mac:     brew install android-platform-tools" >&2
@@ -73,7 +100,28 @@ if [ -n "$APPS" ] || [ -n "$QUICK" ] || [ -n "$CLOCK" ] || [ -n "$FAKE_INPUT" ];
   adb -s "$TV" shell am start -n com.ansub.tvhome/.MainActivity "$@" >/dev/null
 fi
 
+# Ask's settings are sent on every install, so a plain run means "wake off"; a TV left listening
+# would keep listening. The key stays on the TV and is only used by the Ask screen.
+if [ "${WAKE:-off}" = "on" ]; then set -- --es wake on; else set -- --es wake off; fi
+if [ -n "$KEY" ]; then
+  # The address is always sent, even the default one: leaving it out would keep whatever was
+  # stored on the TV, including an address something else managed to write there.
+  set -- "$@" --es key "\"$KEY\"" --es base "\"${AI_BASE:-https://api.openai.com/v1}\""
+  if [ -n "$AI_MODEL" ]; then set -- "$@" --es model "\"$AI_MODEL\""; fi
+fi
+_said=$(adb -s "$TV" shell am start -n com.ansub.tvhome/.Configure "$@" 2>&1) \
+  || { echo "The Ask settings did not reach the TV. Check the connection and run this again." >&2; exit 1; }
+# The adb output can echo the command it failed on, key included, so it is never printed.
+case "$_said" in
+  *Denial*|*Permission*) echo "The TV refused the settings screen. Update the app on the TV, then run this again." >&2; exit 1 ;;
+  *Error*|*error*|*Exception*) echo "Could not save the Ask settings on the TV. Check the connection and run this again." >&2; exit 1 ;;
+esac
+
 ME=com.ansub.tvhome/.MainActivity
+# Ask and the wake word both record, and the TV's speech recognition will not listen without the
+# permission. Granting it here means no permission box on the TV.
+adb -s "$TV" shell pm grant com.ansub.tvhome android.permission.RECORD_AUDIO >/dev/null 2>&1 \
+  || echo "The TV would not take the microphone permission from here. Ask will ask for it on the TV instead." >&2
 # Keeps adb's exit status, so a failed command on the TV counts as failed here.
 sh_tv() { _rc=0; _out=$(adb -s "$TV" shell "$@") || _rc=$?; [ -z "$_out" ] || printf '%s\n' "$_out" | tr -d '\r'; return $_rc; }
 current_home() { sh_tv cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1; }

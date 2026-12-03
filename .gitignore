@@ -3,3 +3,7 @@ key.jks
 *.apk
 .DS_Store
 .idea
+.claude-flow/
+.swarm/
+audit.json
+smoke.png
