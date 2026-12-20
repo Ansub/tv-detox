@@ -52,6 +52,10 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Setup from install.sh (am broadcast). DUMP is held by the adb shell and not by ordinary
+             apps, so other apps on the TV cannot change the home screen's setup. -->
+        <receiver android:name=".ConfigReceiver" android:exported="true"
+            android:permission="android.permission.DUMP" />
         <!-- Opt-in: makes Home open this home screen where the TV's own has to stay on (Google TV). -->
         <service android:name=".HomeButton" android:label="Home button" android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

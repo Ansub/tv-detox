@@ -64,13 +64,21 @@ if [ "$FAKE_INPUT" = 1 ]; then
 fi
 
 if [ -n "$APPS" ] || [ -n "$QUICK" ] || [ -n "$CLOCK" ] || [ -n "$FAKE_INPUT" ]; then
-  # The stamp makes the app apply this list once, even if Android later replays this start.
-  set -- --es stamp "$(date +%s)"
+  # Sent to ConfigReceiver, which only the adb shell may call (see AndroidManifest.xml). A broadcast is
+  # never replayed the way an activity start can be, so no stamp is needed. -f 0x20 reaches the app
+  # even when it is freshly installed and has not run yet (FLAG_INCLUDE_STOPPED_PACKAGES).
+  set --
   [ -n "$APPS" ] && set -- "$@" --es apps "\"$APPS\""
   [ -n "$QUICK" ] && set -- "$@" --es quick "\"$QUICK\""
   [ -n "$CLOCK" ] && set -- "$@" --es clock "\"$CLOCK\""
   [ "$FAKE_INPUT" = 1 ] && set -- "$@" --es fakeinputs 1
-  adb -s "$TV" shell am start -n com.ansub.tvhome/.MainActivity "$@" >/dev/null
+  # am exits 0 even when nothing received the broadcast, so check what it printed.
+  sent=$(adb -s "$TV" shell am broadcast -f 0x20 -n com.ansub.tvhome/.ConfigReceiver "$@" 2>&1) || true
+  case "$sent" in
+    *"result=1"*) ;;
+    *) echo "This home screen build can't take setup yet (older version?). Update it, then run install.sh again: $sent" >&2; exit 1 ;;
+  esac
+  adb -s "$TV" shell am start -n com.ansub.tvhome/.MainActivity >/dev/null
 fi
 
 ME=com.ansub.tvhome/.MainActivity

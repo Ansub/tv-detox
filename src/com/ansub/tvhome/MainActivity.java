@@ -74,8 +74,8 @@ import java.util.WeakHashMap;
 public class MainActivity extends Activity {
 
     // Top-row apps, in this order of preference:
-    //  1. a list saved at install time:  am start -n com.ansub.tvhome/.MainActivity --es apps "pkg1,pkg2"
-    //     (--es apps auto  goes back to 2; add --es stamp <unique> so it's applied only once, see saveConfig)
+    //  1. a list saved at install time:  am broadcast -n com.ansub.tvhome/.ConfigReceiver --es apps "pkg1,pkg2"
+    //     (--es apps auto  goes back to 2; only the adb shell may send it, see ConfigReceiver)
     //  2. apps.txt (built in as Apps.LIST), topped up with other TV apps installed on this TV.
     // Missing apps are skipped. Topping up stops at six apps, but a chosen list can be any length:
     // apps wrap into rows of six, like Apple TV, and the page scrolls down once they don't all fit.
@@ -84,7 +84,7 @@ public class MainActivity extends Activity {
     // it there, off until picked the same way:
     //   --es quick "bluetooth,sound,picture"
     // (--es quick none  takes them away again; "wifi" and "ethernet" are the network tile now).
-    private static final String PREFS = "config";
+    private static final String PREFS = ConfigReceiver.PREFS;
     private static final List<String> NOT_APPS = Arrays.asList("com.android.vending", "com.android.tv.settings",
             "com.android.tv", "com.google.android.tvlauncher", "com.google.android.apps.tv.launcherx",
             "com.google.android.leanbacklauncher");
@@ -105,11 +105,12 @@ public class MainActivity extends Activity {
 
     // Saved on the TV: custom input names ("id=name" per line), hidden inputs (one id per line),
     // and the clock override ("12" or "24"; absent follows the TV).
-    private static final String PREF_INPUT_NAMES = "inputnames", PREF_HIDDEN_INPUTS = "hiddeninputs";
-    private static final String PREF_CLOCK = "clock", PREF_FAKE_INPUTS = "fakeinputs";
+    // The shared names live in ConfigReceiver, which writes the same prefs.
+    private static final String PREF_INPUT_NAMES = "inputnames", PREF_HIDDEN_INPUTS = ConfigReceiver.PREF_HIDDEN_INPUTS;
+    private static final String PREF_CLOCK = ConfigReceiver.PREF_CLOCK, PREF_FAKE_INPUTS = ConfigReceiver.PREF_FAKE_INPUTS;
     // The throwaway input install.sh adds with FAKE_INPUT=1. It has no HDMI port behind it; it is
     // there so an emulator, which has no inputs of its own, still has a tile to test with.
-    private static final String FAKE_INPUT_PKG = "com.ansub.fakeinput";
+    private static final String FAKE_INPUT_PKG = ConfigReceiver.FAKE_INPUT_PKG;
     // Names an input can be given with the remote alone: no keyboard, no typing.
     private static final String[] INPUT_PRESETS = {"TV", "PlayStation", "Xbox", "Switch", "Laptop", "PC", "Blu-ray", "Soundbar"};
     // TCL keeps its own Picture and Sound panels in a service; Android's Sound page is missing there.
@@ -197,7 +198,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        saveConfig(getIntent());
+        // Setup arrives through ConfigReceiver, never through this activity's intent: any app can
+        // start the HOME activity, so its extras are not trusted.
+        getSharedPreferences(PREFS, 0).registerOnSharedPreferenceChangeListener(configChanged);
         loadFonts();
         scale = getResources().getDisplayMetrics().widthPixels / 1920f;
         showWallpaper(wallpaper());
@@ -256,6 +259,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         unregisterReceiver(packagesChanged);
+        getSharedPreferences(PREFS, 0).unregisterOnSharedPreferenceChangeListener(configChanged);
         ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm != null) try { cm.unregisterNetworkCallback(networkChanged); } catch (Exception ignored) {}
         super.onDestroy();
@@ -265,62 +269,14 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        // A clock change needs the whole page rebuilt; a new app list only needs the tiles.
-        boolean clock = intent != null && intent.hasExtra("clock");
-        if (saveConfig(intent)) {
-            if (clock) recreate();
-            else buildTiles();
-        }
     }
 
-    // Saves an app list passed with --es apps "...", shortcuts passed with --es quick "...", and a
-    // clock override passed with --es clock 12|24|auto. Returns true if it changed.
-    // When Android kills the home screen in the background, it can start it again with the same old
-    // intent; the stamp install.sh sends stops that from undoing changes made on the TV since.
-    private boolean saveConfig(Intent intent) {
-        String apps = intent == null ? null : intent.getStringExtra("apps");
-        String quick = intent == null ? null : intent.getStringExtra("quick");
-        String clock = intent == null ? null : intent.getStringExtra("clock");
-        String fake = intent == null ? null : intent.getStringExtra("fakeinputs");
-        if (apps == null && quick == null && clock == null && fake == null) return false;
-        SharedPreferences prefs = getSharedPreferences(PREFS, 0);
-        String stamp = intent.getStringExtra("stamp");
-        if (stamp != null && stamp.equals(prefs.getString("stamp", null))) return false;
-        SharedPreferences.Editor e = prefs.edit();
-        if (stamp != null) e.putString("stamp", stamp);
-        if (apps != null) {
-            apps = apps.trim();
-            if (apps.isEmpty() || apps.equalsIgnoreCase("auto")) e.remove("apps");
-            else e.putString("apps", apps);
-        }
-        if (quick != null) {
-            quick = quick.trim();
-            if (quick.isEmpty() || quick.equalsIgnoreCase("none")) e.remove("quick");
-            else e.putString("quick", quick);
-        }
-        if (clock != null) {
-            clock = clock.trim();
-            if (clock.isEmpty() || clock.equalsIgnoreCase("auto")) e.remove(PREF_CLOCK);
-            else e.putString(PREF_CLOCK, clock);
-        }
-        // Set only by install.sh's FAKE_INPUT=1, which also installs the throwaway input itself.
-        // It is for an emulator, which has no HDMI ports, and never for a real TV.
-        if (fake != null) {
-            if (fake.trim().equals("1")) {
-                e.putString(PREF_FAKE_INPUTS, "1");
-                // An input taken off the home screen stays off, even when FAKE_INPUT=1 adds it back
-                // (undo.sh uninstalls it, but running install.sh again does not). Left alone, the
-                // emulator would come back with no input tile at all, so put the test input back.
-                Set<String> hidden = hiddenInputs();
-                for (java.util.Iterator<String> it = hidden.iterator(); it.hasNext(); )
-                    if (it.next().startsWith(FAKE_INPUT_PKG + "/")) it.remove();
-                e.putString(PREF_HIDDEN_INPUTS, android.text.TextUtils.join("\n", new TreeSet<>(hidden)));
-            } else e.remove(PREF_FAKE_INPUTS);
-        }
-        e.apply();
-        dirty = true;
-        return true;
-    }
+    // ConfigReceiver bumps the version after saving new setup from install.sh. The clock is built
+    // once in onCreate, so the whole page is rebuilt. Only that key is watched, so the home screen's
+    // own edits (moving or hiding tiles) do not trigger a rebuild.
+    private final SharedPreferences.OnSharedPreferenceChangeListener configChanged = (p, key) -> {
+        if (ConfigReceiver.PREF_VERSION.equals(key)) runOnUiThread(this::recreate);
+    };
 
     private List<String> appList(PackageManager pm) {
         List<String> out = new ArrayList<>();
