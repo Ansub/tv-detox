@@ -97,9 +97,9 @@ public class MainActivity extends Activity {
 
     // Settings shortcuts: name, label, icon. Tile keys are QUICK + name.
     private static final String QUICK = "quick:";
-    private static final String[] QUICK_NAMES = {"bluetooth", "sound", "picture"};
-    private static final String[] QUICK_LABELS = {"Bluetooth", "Sound", "Picture"};
-    private static final int[][] QUICK_ICONS = {LineIcon.BLUETOOTH, LineIcon.SOUND, LineIcon.PICTURE};
+    private static final String[] QUICK_NAMES = {"bluetooth", "sound", "picture", SETTINGS};
+    private static final String[] QUICK_LABELS = {"Bluetooth", "Sound", "Picture", "Settings"};
+    private static final int[][] QUICK_ICONS = {LineIcon.BLUETOOTH, LineIcon.SOUND, LineIcon.PICTURE, LineIcon.SETTINGS};
     private static final String NETWORK = "network";
     private static final int OFFLINE = 0, ETHERNET = 4; // network states; 1 to 3 are Wi-Fi bars
 
@@ -528,7 +528,9 @@ public class MainActivity extends Activity {
         // row, like the apps, so a TV with four HDMI ports and an antenna shows them all.
         boolean store = !apps.contains(PLAY_STORE) && launchIntent(pm, PLAY_STORE) != null;
         List<TvInputInfo> inputs = visibleInputs();
-        int bottomTiles = (store ? 1 : 0) + inputs.size() + 2;
+        List<Integer> quick = quickList();
+        boolean gear = quick.contains(Arrays.asList(QUICK_NAMES).indexOf(SETTINGS));
+        int bottomTiles = (store ? 1 : 0) + inputs.size() + (gear ? 1 : 2);
         int bottomRows = (bottomTiles + PER_ROW - 1) / PER_ROW;
         // Apps fill rows of six. With more rows the grid starts higher, so up to two rows of apps and
         // the bottom row still fit on screen; past that the page scrolls.
@@ -569,13 +571,14 @@ public class MainActivity extends Activity {
             addTile(root, in.getId(), inputLabel(in), null, icon, null, gridX(slot), gridY(slot), w, h);
             slot++;
         }
-        addTile(root, SETTINGS, Strings.t("Settings"), null, LineIcon.SETTINGS, null, gridX(slot), gridY(slot), w, h);
-        slot++;
+        if (!gear) {
+            addTile(root, SETTINGS, Strings.t("Settings"), null, LineIcon.SETTINGS, null, gridX(slot), gridY(slot), w, h);
+            slot++;
+        }
         addTile(root, ADD, Strings.t("Add app"), null, LineIcon.PLUS, null, gridX(slot), gridY(slot), w, h);
 
         // Plain icons at the top right, level with the date: any settings shortcuts picked, then the
         // network icon. Added last, so the first app keeps first focus; Up from the apps reaches them.
-        List<Integer> quick = quickList();
         int ib = px(ICON_BUTTON), ig = px(ICON_GAP);
         // The last icon's right edge lines up with the apps' (its focus circle sticks out past them).
         int qx = getResources().getDisplayMetrics().widthPixels - m + (ib - px(ICON_SIZE)) / 2
@@ -815,13 +818,13 @@ public class MainActivity extends Activity {
         if (ADD.equals(key)) {
             showAddMenu(-1);
             return;
-        } else if (SETTINGS.equals(key)) {
+        } else if (SETTINGS.equals(key) || (QUICK + SETTINGS).equals(key)) {
             // A box has no screen of its own to dim: its picture is the TV's, on the TV's remote. On NVIDIA
             // Shield, Brightness also fell back to a Display & Sound page that's listed but missing there.
             List<String> list = new ArrayList<>(Arrays.asList(SETTINGS_ITEMS));
             if (isBox(this)) list.remove("Brightness");
             final String[] items = list.toArray(new String[0]);
-            dropdown(tile(SETTINGS), items, which -> {
+            dropdown(tile(key), items, which -> {
                 if ("Wallpaper".equals(items[which])) showWallpapers();
                 else if ("Brightness".equals(items[which])) openBrightness();
                 else openTvSettings();
@@ -891,7 +894,9 @@ public class MainActivity extends Activity {
         if (saved == null) return out;
         for (String name : saved.split("[,\\s]+")) {
             int q = Arrays.asList(QUICK_NAMES).indexOf(name.toLowerCase(java.util.Locale.ROOT));
-            if (q < 0 || out.contains(q) || quickIntents(QUICK_NAMES[q]).isEmpty()) continue;
+            if (q < 0 || out.contains(q)) continue;
+            // The gear opens our own menu, so it needs no external activity.
+            if (!SETTINGS.equals(QUICK_NAMES[q]) && quickIntents(QUICK_NAMES[q]).isEmpty()) continue;
             out.add(q);
         }
         return out;
@@ -1147,7 +1152,8 @@ public class MainActivity extends Activity {
         win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         win.setGravity(Gravity.TOP | Gravity.START);
         android.view.WindowManager.LayoutParams lp = win.getAttributes();
-        lp.x = at[0];
+        // The gear can sit closer to the edge than the menu is wide.
+        lp.x = Math.max(0, Math.min(at[0], getResources().getDisplayMetrics().widthPixels - w - px(24)));
         lp.y = y;
         lp.width = w;
         lp.height = h;

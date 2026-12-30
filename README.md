@@ -574,10 +574,11 @@ Yes. Pick the **Settings** tile, then **Wallpaper**. (**TV settings**, right und
 <summary><b>Can I get Wi-Fi and Bluetooth one press away?</b></summary>
 <br>
 
-Yes. A small network icon always sits next to the clock. It shows **Wi-Fi** (with signal bars), **Ethernet** or a crossed-out Wi-Fi when you're offline, and opens your network settings. **Bluetooth**, **Sound** and **Picture** shortcuts can join it. They're off unless you ask for them:
+Yes. A small network icon always sits next to the clock. It shows **Wi-Fi** (with signal bars), **Ethernet** or a crossed-out Wi-Fi when you're offline, and opens your network settings. **Bluetooth**, **Sound** and **Picture** shortcuts can join it. Choose **Settings** to move the Settings menu from the bottom row to a gear beside the clock. These shortcuts are off unless you ask for them:
 
 ```sh
 sh install.sh <TV_IP> "" "bluetooth,sound,picture"   # pick any of them, in any order
+sh install.sh <TV_IP> "" "settings"                  # the Settings menu as a gear by the clock
 sh install.sh <TV_IP> "" "none"                                    # take them away
 ```
 
