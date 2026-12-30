@@ -15,17 +15,16 @@ fail() {
 wait_home() { for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do focus | grep -q com.ansub.tvhome && return 0; sleep 1; done; return 1; }
 ui() { adb -s "$TV" shell "uiautomator dump /sdcard/ui.xml" >/dev/null 2>&1; adb -s "$TV" shell "cat /sdcard/ui.xml"; }
 focus() { adb -s "$TV" shell dumpsys window | grep -m1 mCurrentFocus; }
+# The app Android opens for the Home button.
+default_home() { adb -s "$TV" shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1 | tr -d '\r'; }
+ours() { case "$1" in com.ansub.tvhome/.MainActivity|org.droidtv.homeintentresolver/*) return 0 ;; esac; return 1; }
 
 echo "== Android $(adb -s "$TV" shell getprop ro.build.version.release | tr -d '\r'), $(adb -s "$TV" shell wm size | tail -1 | tr -d '\r')"
 
 echo "== install"
 YES=1 sh install.sh "$TV"
-sleep 3
-home=$(adb -s "$TV" shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1 | tr -d '\r')
-case "$home" in
-  com.ansub.tvhome/.MainActivity|org.droidtv.homeintentresolver/*) ;;
-  *) fail "default home is $home" ;;
-esac
+for _ in 1 2 3 4 5 6 7 8 9 10; do home=$(default_home); ours "$home" && break; sleep 1; done
+ours "$home" || fail "default home is $home"
 adb -s "$TV" shell input keyevent KEYCODE_HOME
 wait_home || fail "home screen not in front"
 
@@ -44,7 +43,10 @@ fi
 
 echo "== remote: move right, open Settings, come back with Home"
 adb -s "$TV" shell input keyevent KEYCODE_DPAD_RIGHT
-adb -s "$TV" shell am start -a android.settings.SETTINGS >/dev/null; sleep 3
+adb -s "$TV" shell am start -a android.settings.SETTINGS >/dev/null
+# Settings has to be in front first, or the Home check below would pass without testing anything.
+for _ in 1 2 3 4 5 6 7 8 9 10; do front=$(focus); case "$front" in *com.ansub.tvhome*) ;; */*) break ;; esac; front=; sleep 1; done
+[ -n "$front" ] || fail "Settings didn't open"
 adb -s "$TV" shell input keyevent KEYCODE_HOME
 wait_home || fail "Home didn't come back"
 
@@ -80,8 +82,7 @@ if [ "$FAKE_INPUT" = 1 ]; then
     fail "undo left the fake input installed"
   fi
 fi
-sleep 3
-home=$(adb -s "$TV" shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1 | tr -d '\r')
+for _ in 1 2 3 4 5 6 7 8 9 10; do home=$(default_home); case "$home" in *com.ansub.tvhome*|"") sleep 1 ;; *) break ;; esac; done
 case "$home" in *com.ansub.tvhome*|"") fail "after undo, home is '$home'" ;; esac
 echo "   home is back to $home"
 echo "PASS ($SHOT)"
