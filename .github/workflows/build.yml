@@ -52,19 +52,18 @@ jobs:
           name: tvhome-apk
           path: out/tvhome.apk
 
+  # Doesn't wait for the build job: the emulator comes up while it runs.
   emulator-test:
-    needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
         api: [28, 30]
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with:
-          name: tvhome-apk
-          path: out
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -101,6 +100,10 @@ jobs:
           key: *emulator-key
       - name: Start Android TV (API ${{ matrix.api }})
         run: bash ci/emulator.sh start ${{ matrix.api }}
+      - name: Get the APK from the build job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh ci/wait-for-apk.sh
       - name: Smoke test
         run: sh ci/smoke-test.sh emulator-5554 smoke-api${{ matrix.api }}.png
       - uses: actions/upload-artifact@v4
