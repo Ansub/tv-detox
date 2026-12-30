@@ -5,6 +5,8 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  schedule:
+    - cron: "17 3 */5 * *" # GitHub drops a cache nobody used for 7 days; this keeps the emulator's
   workflow_dispatch:
 
 jobs:
@@ -59,15 +61,40 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: Android TV emulator (API ${{ matrix.api }})
-        uses: reactivecircus/android-emulator-runner@v2
+      # The runner's disk is slow. Keeping writes in memory unpacks the emulator about 3x faster.
+      - name: Buffer disk writes in memory
+        run: sudo sysctl -w vm.dirty_ratio=90 vm.dirty_background_ratio=80 vm.dirty_expire_centisecs=60000 vm.dirty_writeback_centisecs=60000
+      # Resumed on another brand of CPU, Android restarts itself (about 20s), so each brand gets its own copy.
+      - name: Check the CPU
+        id: cpu
+        run: echo "vendor=$(lscpu | awk '/^Vendor ID/ { print $3; exit }')" >> "$GITHUB_OUTPUT"
+      - name: Restore the saved emulator
+        id: emulator
+        uses: actions/cache/restore@v4
         with:
-          api-level: ${{ matrix.api }}
-          target: android-tv
-          arch: x86
-          profile: tv_1080p
-          disable-animations: true
-          script: sh ci/smoke-test.sh emulator-5554 smoke-api${{ matrix.api }}.png
+          path: &emulator-files |
+            /usr/local/lib/android/sdk/emulator
+            /usr/local/lib/android/sdk/system-images/android-${{ matrix.api }}
+            ~/.android/avd
+            ~/.android/adbkey
+            ~/.android/adbkey.pub
+          key: &emulator-key emulator-${{ matrix.api }}-${{ hashFiles('ci/emulator.sh') }}-${{ steps.cpu.outputs.vendor }}
+          restore-keys: emulator-${{ matrix.api }}-${{ hashFiles('ci/emulator.sh') }}-
+      # Only branch runs save it: a pull request's copy would be no use to any other run.
+      - name: Save a booted emulator
+        if: &save-emulator steps.emulator.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && github.ref_type == 'branch'
+        run: bash ci/emulator.sh save ${{ matrix.api }}
+      - uses: actions/cache/save@v4
+        if: *save-emulator
+        env:
+          TAR_OPTIONS: --sparse # the TV's 6 GB data disk is nearly all empty
+        with:
+          path: *emulator-files
+          key: *emulator-key
+      - name: Start Android TV (API ${{ matrix.api }})
+        run: bash ci/emulator.sh start ${{ matrix.api }}
+      - name: Smoke test
+        run: sh ci/smoke-test.sh emulator-5554 smoke-api${{ matrix.api }}.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
