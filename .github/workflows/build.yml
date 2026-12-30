@@ -95,6 +95,7 @@ jobs:
         if: *save-emulator
         env:
           TAR_OPTIONS: --sparse # the TV's 6 GB data disk is nearly all empty
+          ZSTD_CLEVEL: 10 # packs smaller; saving is slower but rare, and unpacking isn't
         with:
           path: *emulator-files
           key: *emulator-key
