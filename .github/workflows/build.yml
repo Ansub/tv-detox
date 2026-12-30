@@ -7,6 +7,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A new push to a pull request stops the run for the old one. Main and tags always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   shellcheck:
     runs-on: ubuntu-latest
