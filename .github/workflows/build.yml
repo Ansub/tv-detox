@@ -105,6 +105,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: sh ci/wait-for-apk.sh
       - name: Smoke test
+        env:
+          SAVE_WAIT: 1 # install.sh waits 15s in case the TV is restarted, which never happens here
         run: sh ci/smoke-test.sh emulator-5554 smoke-api${{ matrix.api }}.png
       - uses: actions/upload-artifact@v4
         if: always()
