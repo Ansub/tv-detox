@@ -157,6 +157,12 @@ public class MainActivity extends Activity {
     private static Typeface regular, semibold;
 
     private FrameLayout root; // the page, inside a vertical scroller
+    private static final int HEADER = 320;
+    private static final int SCROLL_HINT_HEIGHT = 110;
+    private FrameLayout header; // the clock, the date and the icons by it: they don't scroll
+    private FrameLayout moreBelow; // the scroll hint at the bottom
+    private View shade; // the shadow under the clock bar, once the tiles have scrolled under it
+    private boolean moreShown, shadeShown;
     private int tileW, tileH, gridTop; // app grid geometry, set by buildTiles
     private final List<View> tiles = new ArrayList<>();
     private final Map<View, ValueAnimator> lifts = new WeakHashMap<>(); // a running focus fade per tile
@@ -209,14 +215,14 @@ public class MainActivity extends Activity {
             @Override protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) {
                 android.graphics.Rect bounds = new android.graphics.Rect(rect);
                 bounds.top = bounds.top <= gridTop + px(24) ? 0 : bounds.top - px(48);
-                bounds.bottom += px(80);
+                bounds.bottom += px(80 + SCROLL_HINT_HEIGHT);
                 return super.computeScrollDeltaToGetChildRectOnScreen(bounds);
             }
         };
         scroller.setFillViewport(true);
         scroller.setVerticalScrollBarEnabled(false);
         scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroller.setClipChildren(false);
+        scroller.setClipChildren(true);
         root = new FrameLayout(this);
         root.setClipChildren(false);
         scroller.addView(root, new FrameLayout.LayoutParams(-1, -2));
@@ -239,14 +245,40 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
         tp.topMargin = px(-20); // pull the big digits up under the date
         clock.addView(time, tp);
-        root.addView(clock, at(px(MARGIN), px(92), -2, -2));
+        header = new FrameLayout(this);
+        header.setClipChildren(false);
+        header.addView(clock, at(px(MARGIN), px(92), -2, -2));
 
         moveHint = text(px(24), 0xA8FFFFFF, regular);
         moveHint.setText(Strings.t("Use the arrows to move it, then press OK"));
         moveHint.setVisibility(View.GONE);
-        root.addView(moveHint, at(px(MARGIN), px(ROW1_TOP - 64), -2, -2));
+        root.addView(moveHint, at(px(MARGIN), px(ROW1_TOP - 64 - HEADER), -2, -2));
 
-        setContentView(scroller);
+        // The page scrolls once the tiles don't all fit: a soft fade and a small arrow at the bottom say
+        // there's more below, and go once you've reached it. They take no focus and draw nothing else.
+        FrameLayout page = new FrameLayout(this);
+        page.addView(scroller, at(0, px(HEADER), -1, -1));
+        page.addView(header, new FrameLayout.LayoutParams(-1, px(HEADER)));
+        shade = new View(this);
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x73000000, 0x00000000}));
+        shade.setAlpha(0f);
+        page.addView(shade, at(0, px(HEADER), -1, px(56)));
+        moreBelow = new FrameLayout(this);
+        moreBelow.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[] {0x99000000, 0x00000000}));
+        ImageView arrow = new ImageView(this);
+        arrow.setImageDrawable(new LineIcon(LineIcon.CHEVRON_DOWN));
+        arrow.setAlpha(0.6f);
+        FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(px(40), px(40), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        ap.bottomMargin = px(14);
+        moreBelow.addView(arrow, ap);
+        moreBelow.setAlpha(0f);
+        moreBelow.setFocusable(false);
+        page.addView(moreBelow, new FrameLayout.LayoutParams(-1, px(SCROLL_HINT_HEIGHT), Gravity.BOTTOM));
+        scroller.getViewTreeObserver().addOnScrollChangedListener(() -> refreshMoreBelow(scroller));
+        scroller.getViewTreeObserver().addOnGlobalLayoutListener(() -> refreshMoreBelow(scroller));
+        setContentView(page);
 
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -505,12 +537,27 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    // Fades the scroll hint in while there's more below, and the shadow under the clock bar while
+    // tiles have scrolled under it.
+    private void refreshMoreBelow(ScrollView scroller) {
+        boolean more = scroller.canScrollVertically(1), under = scroller.canScrollVertically(-1);
+        if (more != moreShown) {
+            moreShown = more;
+            moreBelow.animate().alpha(more ? 1f : 0f).setDuration(FOCUS_MS).start();
+        }
+        if (under != shadeShown) {
+            shadeShown = under;
+            shade.animate().alpha(under ? 1f : 0f).setDuration(FOCUS_MS).start();
+        }
+    }
+
     private void buildTiles() {
         // While tiles are swapped out, removing the focused one would hand focus down the row (and
         // overwrite focusedKey), so hold focus off until the new tiles are in.
         String want = focusedKey;
         int wantAt = rowApps.indexOf(want); // where it was, in case the app is gone now
         root.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        header.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         for (View t : tiles) {
             View wrap = (View) t.getParent();
             ((ViewGroup) wrap.getParent()).removeView(wrap);
@@ -539,7 +586,7 @@ public class MainActivity extends Activity {
         int launchable = 0;
         for (String pkg : apps) if (launchIntent(pm, pkg) != null) launchable++;
         int rows = Math.max(1, (launchable + PER_ROW - 1) / PER_ROW);
-        gridTop = Math.max(px(GRID_MIN_TOP), px(ROW1_TOP) - (rows + bottomRows - 2) * px(ROW_STEP));
+        gridTop = Math.max(px(GRID_MIN_TOP), px(ROW1_TOP) - (rows + bottomRows - 2) * px(ROW_STEP)) - px(HEADER);
         int bottomTop = gridTop + (rows + bottomRows - 1) * px(ROW_STEP);
         ((FrameLayout.LayoutParams) moveHint.getLayoutParams()).topMargin = gridTop - px(64);
         root.setMinimumHeight(bottomTop + h + px(48));
@@ -593,12 +640,14 @@ public class MainActivity extends Activity {
         refreshNetwork();
 
         root.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        header.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         // An app that was uninstalled hands focus to the one now in its place, as Remove does.
         if (wantAt >= 0 && !rowApps.contains(want))
             want = rowApps.isEmpty() ? ADD : rowApps.get(Math.min(wantAt, rowApps.size() - 1));
         View restore = null;
         for (View t : tiles) if (t.getTag().equals(want)) restore = t;
         if (restore != null) restore.requestFocus();
+        else if (want != null && !tiles.isEmpty()) tiles.get(0).requestFocus();
     }
 
     private void addTile(ViewGroup parent, final String key, String label, Drawable banner, int[] lineIcon, Drawable appIcon,
@@ -787,7 +836,7 @@ public class MainActivity extends Activity {
         FrameLayout wrap = new FrameLayout(this);
         wrap.setClipChildren(false);
         wrap.addView(card, new FrameLayout.LayoutParams(b, b));
-        root.addView(wrap, at(x, px(ICON_TOP), b, b));
+        header.addView(wrap, at(x, px(ICON_TOP), b, b));
         tiles.add(card);
         return iv;
     }
