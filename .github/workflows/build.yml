@@ -35,6 +35,8 @@ jobs:
           KEYSTORE: ${{ secrets.RELEASE_KEYSTORE != '' && 'release.jks' || 'key.jks' }}
           KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS || 'tvhome123' }}
         run: sh build.sh
+      - name: Java checks
+        run: sh test.sh
       - uses: actions/upload-artifact@v4
         with:
           name: tvhome-apk
