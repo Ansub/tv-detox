@@ -148,7 +148,7 @@ Menus differ a bit by brand. If you're stuck, ask Claude or Codex: *"I have a \<
 <summary><b>Which TVs does it work on?</b></summary>
 <br>
 
-Android TV 9 (a real TV), 11 and 12, Android TV 14 (a real Aiwa TV, see [Aiwa and KTC notes](#ktc-aiwa-notes)) and Google TV 14 (also a real TCL TV, see [TCL notes](#tcl-notes)). Every change is tested automatically on Android TV 9 and 11 emulators.
+Android TV 9, 11, 12 and 14, and Google TV 14. Tests on real TVs include Android TV 9, an [Aiwa running Android TV 14](#ktc-aiwa-notes) and a [TCL running Google TV 14](#tcl-notes). Every change is tested automatically on Android TV 9 and 11 emulators.
 
 </details>
 
@@ -391,12 +391,14 @@ Tested on a OnePlus TV E00 (QLED, Android TV 11 with Google TV's home screen, 2.
 
 <a id="ktc-aiwa-notes"></a>
 <details>
-<summary><b>Aiwa and other KTC-made TVs: what worked, and what to keep</b></summary>
+<summary><b>Aiwa (KTC SMART TV) on Android TV 14</b></summary>
 <br>
 
-Tested on an Aiwa TV that reports itself as `KTC SMART TV` (Android TV 14, MediaTek, 913 MB of RAM, on Ethernet, connected on port 5555). The home screen was `com.google.android.tvlauncher`, not Google TV's `launcherx`, so `install.sh` offered to turn it off and the TV opened this home screen by itself. The TV was restarted once and started normally, with the home screen and every app turned off still as they were. We didn't take a clean before-and-after memory reading, so this note doesn't claim a speed-up.
+We tested one Aiwa TV that `supports.sh` identified as `KTC SMART TV` (MediaTek, 913 MB of RAM, Ethernet, port 5555). It used `com.google.android.tvlauncher`, so `install.sh` offered to turn off the original home screen. After a restart, TV Detox opened automatically and the apps in the table stayed off. We don't have comparable memory readings from before and after the cleanup.
 
-**Safe to turn off**, if you don't use them:
+**Apps we turned off on this TV**
+
+Keep the ones you use. Some of these apps may show up as `review` in `candidates.sh` on your TV.
 
 | App | Package |
 |---|---|
@@ -412,18 +414,17 @@ Tested on an Aiwa TV that reports itself as `KTC SMART TV` (Android TV 14, Media
 | Pluto TV | `tv.pluto.android` |
 | Preinstalled games and browsers | `com.redbull.airrace`, `net.kidjo.app.android`, `com.seraphic.metaxplay`, `com.seraphic.openinet.pre` |
 
-**Keep these on:**
+**What we kept on**
 
-- `com.mediatek.*`, `com.ktc.*` and `ktc.factorymenu.ui`: the TV service, the remote's keys, the HDMI and tuner input and the factory menu. `candidates.sh` marks them `never`.
-- `com.google.android.tungsten.setupwraith`: the setup app saved the Wi-Fi network, and turning it off erases it. `install.sh` leaves it on unless you answer for it.
-- **Streaming apps that come preinstalled in Brazil.** `candidates.sh` lists them as `review`, because it knows nothing about them. Keep the ones you use: Mercado Play (`com.mercadolibre.android.mplay_tv`), Globoplay (`com.globo.globotv`) and HBO Max (`com.wbd.stream`, `com.hbo.hbonow`). Pass their packages to `install.sh` to put them on the home screen.
+- **TV services.** Keep the MediaTek and KTC services for remote buttons, HDMI and the tuner enabled, along with the factory menu (`ktc.factorymenu.ui`). `candidates.sh` marks specific packages such as `com.mediatek.tv.service` and `com.mediatek.tvinput` as `never`. It lists the MediaTek store demo (`com.mediatek.MtkDemo`) as `safe`.
+- **Google TV setup** (`com.google.android.tungsten.setupwraith`). On this TV it saved the Wi-Fi network. Turning it off would erase that network. `install.sh` leaves it on if it saved a network or if the installer can't read the full Wi-Fi list, even with `YES_SETUP=1`.
+- **Streaming apps.** Keep the ones you use, including Mercado Play (`com.mercadolibre.android.mplay_tv`), Globoplay (`com.globo.globotv`) and HBO Max (`com.wbd.stream`, `com.hbo.hbonow`). Pass their package names to `install.sh` to put them on the home screen.
 
-**Notes:**
+**What happened after cleanup**
 
-- **`com.cltv.fast` (FAST channels) turns itself back on.** We turned it off twice and something on the TV enabled it again, so it's left as it is. `check.sh --fix` would keep putting it back.
-- **The TV forgets the adb authorization after every restart.** Tick "Always allow" again on the TV each time you reconnect.
-- **The Play Store asked us to sign in again** after the cleanup (`AuthFailureError: User needs to (re)enter credentials` in the log, while the account was still listed). None of the apps above is part of signing in, and `com.google.android.gms` and `gsf` stayed on, so we can't tie it to the cleanup. Signing in to the Google account again fixed it. If you'd rather not type a long password with the remote, pair the Google TV or Android TV Remote app on your phone and use its keyboard.
-- `supports.sh` shows this TV as `KTC SMART TV`, not as Aiwa. Other Aiwa and KTC models may look the same, but only this one was tested.
+- The TV turned FAST channels (`com.cltv.fast`) back on twice, so we left them on. Leave this package out of your `check.sh --fix` list if you see the same thing.
+- The TV asked for ADB authorization again after restarting. Select “Always allow” when reconnecting.
+- The Play Store asked us to sign in again (`AuthFailureError`), even though the account was still listed. Signing back in fixed it. We couldn't tell whether the cleanup caused it. You can use the keyboard in the Google TV app on your phone to enter your password.
 
 </details>
 
