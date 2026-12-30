@@ -156,8 +156,9 @@ turn_off() {
     if is_off "$p"; then turned_off="$turned_off $p"; else echo "Couldn't turn $p off." >&2; fi
   done
   # Android saves this a few seconds later. Restarting before then can undo it.
-  echo "Saving the change on the TV, this takes 15 seconds…"
-  sleep 15
+  # CI never restarts its emulator, so it sets a shorter SAVE_WAIT. Leave it alone on a real TV.
+  echo "Saving the change on the TV, this takes ${SAVE_WAIT:-15} seconds…"
+  sleep "${SAVE_WAIT:-15}"
   sh_tv cmd package set-home-activity "$ME" >/dev/null 2>&1 || true
 }
 
