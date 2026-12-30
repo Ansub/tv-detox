@@ -554,7 +554,9 @@ Use the remote. Hold **OK** on an app (or press **Menu**) to:
 - **App info**, for every app: force stop it, clear its cache or check its permissions. Apps that came with the TV can't be uninstalled, but from there you can turn them off.
 - **Uninstall** it, for apps you installed yourself. The TV asks you to confirm first.
 
-To add an app, pick the **Add app** tile in the bottom row. Add as many apps as you like: they wrap into rows of six, and the page scrolls once there are more than twelve. Your changes are kept until you run `install.sh` with a new app list.
+To add an app, pick the **Add app** tile in the bottom row. Add as many apps as you like: they wrap into rows of six, and the page scrolls once they don't all fit (more than twelve apps, or a second row of HDMI inputs). While it scrolls, the clock and the icons beside it stay at the top and the tiles slide under them. A small arrow at the bottom shows there's more below. Your changes are kept until you run `install.sh` with a new app list.
+
+HDMI inputs wrap onto another row when needed, so the fourth port stays available. If your TV offers an antenna or cable tuner, hold **OK** on **Add app** to show it.
 
 HDMI tiles work the same way. Hold **OK** on one to **Rename** it — TV, PlayStation, Xbox, Switch, Laptop, PC, Blu-ray, Soundbar — or choose **Type a name…** to enter your own with the TV’s keyboard. You can also **Remove** it from the home screen. A removed input comes back by holding **OK** on the **Add app** tile. This only changes this home screen; the TV's own input names stay as they are.
 
@@ -572,10 +574,11 @@ Yes. Pick the **Settings** tile, then **Wallpaper**. (**TV settings**, right und
 <summary><b>Can I get Wi-Fi and Bluetooth one press away?</b></summary>
 <br>
 
-Yes. A small network icon always sits next to the clock. It shows **Wi-Fi** (with signal bars), **Ethernet** or a crossed-out Wi-Fi when you're offline, and opens your network settings. **Bluetooth**, **Sound** and **Picture** shortcuts can join it. They're off unless you ask for them:
+Yes. A small network icon always sits next to the clock. It shows **Wi-Fi** (with signal bars), **Ethernet** or a crossed-out Wi-Fi when you're offline, and opens your network settings. **Bluetooth**, **Sound** and **Picture** shortcuts can join it. Choose **Settings** to move the Settings menu from the bottom row to a gear beside the clock. These shortcuts are off unless you ask for them:
 
 ```sh
 sh install.sh <TV_IP> "" "bluetooth,sound,picture"   # pick any of them, in any order
+sh install.sh <TV_IP> "" "settings"                  # the Settings menu as a gear by the clock
 sh install.sh <TV_IP> "" "none"                                    # take them away
 ```
 

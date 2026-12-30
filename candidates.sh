@@ -42,56 +42,7 @@ sh_tv() { _rc=0; _out=$(adb -s "$TV" shell "$@" </dev/null 2>/dev/null) || _rc=$
 # If the TV drops off halfway, stop: a half-read list would give wrong verdicts.
 lost() { echo "Lost the connection to $TV while reading the app list. Nothing was changed. Run it again." >&2; exit 1; }
 
-# The TV needs these to start, or to keep working once it has.
-NEVER="com.google.android.gms com.google.android.gsf com.android.vending
-com.android.tv.settings com.android.settings com.android.systemui
-com.android.providers.settings com.android.settings.intelligence com.android.shell
-com.android.packageinstaller com.google.android.packageinstaller
-com.google.android.permissioncontroller com.android.bluetooth com.android.externalstorage
-com.android.providers.media com.android.providers.media.module com.android.providers.downloads
-com.android.keychain com.android.inputdevices com.android.location.fused com.android.se
-com.android.providers.tv com.android.providers.contacts com.android.providers.calendar
-com.android.networkstack.inprocess com.android.networkstack.permissionconfig
-com.android.certinstaller com.android.companiondevicemanager com.android.dynsystem
-com.android.statementservice com.android.vpndialogs com.android.wallpaperbackup
-com.android.backupconfirm com.android.sharedstoragebackup com.android.localtransport
-com.android.proxyhandler com.android.pacprocessor com.android.captiveportallogin
-com.dolby.android.audio.service
-com.google.android.inputmethod.latin com.android.inputmethod.latin com.google.android.leanback.ime
-com.tcl.inputmethod.international com.android.providers.userdictionary
-com.google.android.tungsten.setupwraith com.google.android.onetimeinitializer
-com.google.android.partnersetup com.android.provision com.android.tv.provision com.android.managedprovisioning
-com.tcl.suspension com.tcl.tvinput com.tcl.tv com.tcl.providers.config com.tcl.useragreement
-com.tcl.settings com.tcl.tcl_bt_rcu_service com.google.android.apps.tv.launcherx"
-# https://tvslim.app/packages/ never-disable list: Home routing, remote, TV, HDMI, channels, UI, power and core TV service.
-NEVER="$NEVER org.droidtv.homeintentresolver org.droidtv.GlobalKey org.droidtv.playtv
-org.droidtv.hdmiservice org.droidtv.channels org.droidtv.tvsystemui
-org.droidtv.tvpowermanagerservice org.droidtv.tv.tptvservice"
-# https://tvdebloat.com/data/sources/philips-50pus8517.txt DO NOT DISABLE: eum/aurora leave persistent org.droidtv.xtv in a retry loop.
-NEVER="$NEVER org.droidtv.lkb org.droidtv.xtv org.droidtv.settings
-org.droidtv.menudataapp org.droidtv.eum org.droidtv.aurora"
-# MediaTek TVs (TCL 32S4K, MT5867): tvcenter is the screen that shows HDMI, tvinput the inputs, tv.service the remote's keys.
-NEVER="$NEVER com.mediatek.wwtv.tvcenter com.mediatek.tvinput com.mediatek.tv.service com.mediatek.wwtv.setupwizard"
-
-# Turn off only if you don't use the feature they carry.
-KEEP="com.google.android.apps.mediashell com.google.android.katniss
-com.google.android.tv.assistant com.google.android.marvin.talkback
-com.google.android.tv.remote.service com.google.android.tts
-com.google.android.syncadapters.contacts com.google.android.syncadapters.calendar
-com.ansub.tvhome com.google.android.webview com.tcl.android.webview
-com.tcl.micmanager
-com.android.dreams.basic com.google.android.apps.tv.dreamx"
-
-# Commonly preinstalled junk: ads, sponsored rows, unused vendor and Google apps.
-SAFE="com.google.android.tvrecommendations com.google.android.backdrop
-com.google.android.videos com.google.android.youtube.tvmusic com.google.android.play.games
-com.google.android.feedback
-com.android.printspooler com.android.htmlviewer com.android.soundpicker
-com.tcl.waterfall.overseas com.tcl.esticker com.tcl.partnercustomizer
-com.tcl.messagebox com.tcl.smartalexa com.tcl.copydatatotv com.tcl.audioplayer
-com.tcl.imageplayer com.tcl.keyhelp com.tcl.usercenter
-com.tcl.dashboard com.tcl.ttvs com.tcl.micmanager com.tcl.factory.view
-com.tcl.logkit fusion.android.tv.demo com.mediatek.MtkDemo android.autoinstalls.config.google.gtvpai"
+[ -s packages.txt ] || { echo "Missing packages.txt. Download the whole repository." >&2; exit 1; }
 
 dump=$(sh_tv dumpsys package) || lost
 all=$(sh_tv pm list packages) || lost
@@ -121,103 +72,24 @@ printf '%s\n' "$all" > "$tmp/all"
 printf '%s\n' "$off" > "$tmp/off"
 printf '%s\n' "$wifi" > "$tmp/wifi"
 
-# Plain-English names, so the list reads like a list of apps and not package names.
-cat > "$tmp/names" <<'EOF'
-com.google.android.gms	Google Play services
-com.google.android.gsf	Google services framework
-com.android.vending	Google Play Store
-com.android.tv.settings	TV Settings
-com.android.settings	Settings
-com.android.systemui	System UI
-com.android.bluetooth	Bluetooth
-com.google.android.apps.mediashell	Google Cast, casting from your phone
-com.google.android.katniss	Google TV search and voice
-com.google.android.tv.assistant	Google Assistant
-com.google.android.marvin.talkback	TalkBack screen reader
-com.google.android.tv.remote.service	Phone remote control
-com.google.android.inputmethod.latin	Gboard keyboard
-com.android.inputmethod.latin	Android keyboard
-com.google.android.tts	Text to speech
-com.google.android.tvrecommendations	Google TV sponsored row
-com.google.android.backdrop	Google TV backdrop ads
-com.google.android.videos	Google TV, Play Movies
-com.google.android.youtube.tvmusic	YouTube Music
-com.google.android.play.games	Play Games
-com.google.android.youtube.tv	YouTube
-com.google.android.feedback	Google feedback
-com.google.android.onetimeinitializer	One-time setup helper
-com.google.android.partnersetup	Partner app setup
-com.google.android.syncadapters.contacts	Contacts sync
-com.google.android.syncadapters.calendar	Calendar sync
-com.android.printspooler	Printing
-com.android.dreams.basic	Basic screensaver
-com.google.android.apps.tv.dreamx	Google TV screensaver
-com.android.htmlviewer	HTML file viewer
-com.netflix.ninja	Netflix
-com.amazon.amazonvideo.livingroom	Prime Video
-com.tcl.waterfall.overseas	TCL content and ads feed
-com.tcl.esticker	TCL e-sticker
-com.tcl.partnercustomizer	TCL launcher customizer
-com.tcl.suspension	TCL input picker
-com.tcl.messagebox	TCL message box
-com.tcl.smartalexa	TCL Alexa
-com.tcl.copydatatotv	TCL phone migration
-com.tcl.audioplayer	TCL audio player
-com.tcl.imageplayer	TCL picture player
-com.tcl.videoplayer	TCL video player
-com.tcl.keyhelp	TCL key help
-com.tcl.useragreement	TCL user agreement
-com.tcl.usercenter	TCL user centre
-com.tcl.dashboard	TCL dashboard
-com.tcl.ttvs	TCL analytics and Alexa hooks
-com.tcl.providers.config	TCL settings store
-com.tcl.settings	TCL settings
-com.tcl.tvinput	TV input framework
-com.tcl.tv	Live TV and the HDMI screen
-com.tcl.tcl_bt_rcu_service	Bluetooth remote
-com.google.android.tvlauncher	Google TV home screen
-com.google.android.apps.tv.launcherx	Google TV home screen
-com.google.android.leanbacklauncher	Android TV home screen
-com.google.android.tungsten.setupwraith	Google TV setup
-com.dolby.android.audio.service	Dolby audio
-org.droidtv.homeintentresolver	Philips Home key router
-org.droidtv.GlobalKey	Philips remote buttons
-com.ansub.tvhome	TV Detox home screen
-com.tcl.inputmethod.international	TV keyboard
-com.google.android.webview	Web pages inside apps
-com.tcl.android.webview	Web pages inside apps
-com.google.android.apps.nbu.smartconnect.tv	Google TV phone pairing
-com.android.providers.userdictionary	Keyboard dictionary
-com.mediatek.wwtv.tvcenter	Live TV and the HDMI screen
-com.mediatek.tvinput	TV input framework
-com.mediatek.tv.service	TV service and remote keys
-com.mediatek.wwtv.setupwizard	TV setup
-com.tcl.logkit	TCL logs
-fusion.android.tv.demo	Store demo
-com.mediatek.MtkDemo	Store demo
-android.autoinstalls.config.google.gtvpai	Partner app auto-installer
-EOF
-
-# One line each: the awk that ships with macOS won't take a newline inside -v.
-NEVER=$(printf '%s' "$NEVER" | tr '\n' ' '); KEEP=$(printf '%s' "$KEEP" | tr '\n' ' '); SAFE=$(printf '%s' "$SAFE" | tr '\n' ' ')
-awk -F'\t' -v never="$NEVER" -v keep="$KEEP" -v safe="$SAFE" -v tmp="$tmp" '
+awk -F'\t' -v tmp="$tmp" '
   BEGIN {
-    n=split(never,x," "); for (i=1;i<=n;i++) if (x[i]!="") NV[x[i]]=1
-    n=split(keep,x," ");  for (i=1;i<=n;i++) if (x[i]!="") KP[x[i]]=1
-    n=split(safe,x," ");  for (i=1;i<=n;i++) if (x[i]!="") SF[x[i]]=1
+    while ((getline l < "packages.txt") > 0) {
+      sub(/\r$/, "", l)
+      if (l ~ /^#/ || l == "") continue
+      split(l,y,"\t")
+      if (y[1] !~ /^(never|keep|safe|review)$/ || y[2] == "" || y[2] in verdict) exit 1
+      verdict[y[2]]=y[1]; NM[y[2]]=y[4]
+    }
     while ((getline l < (tmp "/flags")) > 0) { split(l,y,"\t"); FL[y[1]]=y[2] }
     while ((getline l < (tmp "/off")) > 0) OF[l]=1
     while ((getline l < (tmp "/wifi")) > 0) if (l!="") WF[l]=1
-    while ((getline l < (tmp "/names")) > 0) { split(l,y,"\t"); NM[y[1]]=y[2] }
     ORD["never"]=0; ORD["keep"]=1; ORD["safe"]=2; ORD["review"]=3
     while ((getline l < (tmp "/all")) > 0) {
       p=l; st=(p in OF) ? "off" : "on"
       if (FL[p] ~ /PERSISTENT/) v="never"
       else if (p in WF) v="never"
-      else if (p in NV) v="never"
-      else if (p in KP) v="keep"
-      else if (p in SF) v="safe"
-      else v="review"
+      else v=(p in verdict) ? verdict[p] : "review"
       name=(p in NM) ? NM[p] : ""
       if (FL[p] ~ /PERSISTENT/) name=(name=="" ? "" : name " ") "(Android keeps it running)"
       if (p in WF) name=(name=="" ? "" : name " ") "(saved your Wi-Fi: turning it off erases the network)"
