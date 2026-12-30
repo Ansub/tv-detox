@@ -17,6 +17,11 @@ cd "$(dirname "$0")"
 
 TARGET="$1"; APPS="$2"; QUICK="$3"
 [ -n "$TARGET" ] || { echo "Usage: sh install.sh <TV_IP> [\"app1,app2,...\"] [\"bluetooth,sound,picture\"]" >&2; exit 1; }
+# Load the launcher allowlist before making any change to the TV.
+[ -s packages.txt ] || { echo "Missing packages.txt. Download the whole repository." >&2; exit 1; }
+LAUNCHERS=$(awk -F'\t' '{ sub(/\r$/, "") } !/^#/ && $3 == "launcher" && $2 ~ /^[[:alnum:]_.]+$/ { print $2 }' packages.txt)
+[ -n "$LAUNCHERS" ] || { echo "Missing launcher list in packages.txt. Download the whole repository." >&2; exit 1; }
+
 command -v adb >/dev/null 2>&1 || {
   echo "adb is missing. Install it first:" >&2
   echo "  Mac:     brew install android-platform-tools" >&2
@@ -121,10 +126,6 @@ if [ "$(sh_tv getprop ro.build.version.sdk)" -ge 29 ]; then
   sh_tv cmd role add-role-holder --user 0 android.app.role.HOME com.ansub.tvhome >/dev/null 2>&1 || true
 fi
 sh_tv cmd package set-home-activity "$ME" >/dev/null 2>&1 || true
-
-# Known TV home screens that are safe to turn off.
-LAUNCHERS="com.google.android.tvlauncher com.google.android.apps.tv.launcherx com.google.android.leanbacklauncher
-  com.mitv.tvhome com.amazon.tv.launcher"
 
 # Only known launchers get turned off. Settings, setup and System UI also answer Home, and
 # the TV needs them to start, so they, unknown apps and anything always running stay on.
