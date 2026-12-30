@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
     private static final String ADD = "add";
     private static final String[] EDIT_ITEMS = {"Move", "Replace", "Remove from home", "App info", "Uninstall"};
     private static final String[] EDIT_ITEMS_SYSTEM = {"Move", "Replace", "Remove from home", "App info"};
-    private static final int PER_ROW = 6, MAX_INPUTS = 4;
+    private static final int PER_ROW = 6;
 
     // Settings shortcuts: name, label, icon. Tile keys are QUICK + name.
     private static final String QUICK = "quick:";
@@ -165,6 +165,7 @@ public class MainActivity extends Activity {
     private String focusedKey;
     private final List<String> rowApps = new ArrayList<>(); // the top row as shown, in order
     private String movingKey;   // the app being moved with left/right, if any
+    private boolean hasHiddenInputs;
     private TextView moveHint;  // shown above the apps while moving
     private boolean longPressed; // OK was held: swallow the key-up so the app doesn't open
     private boolean backHeld; // Back was held and opened Google TV's home screen: swallow the key-up
@@ -202,7 +203,16 @@ public class MainActivity extends Activity {
         scale = getResources().getDisplayMetrics().widthPixels / 1920f;
         showWallpaper(wallpaper());
 
-        ScrollView scroller = new ScrollView(this);
+        // Include the focus outline and banner caption in Android's normal focus scrolling.
+        // A request from the first row brings the top of the page back into view.
+        ScrollView scroller = new ScrollView(this) {
+            @Override protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect rect) {
+                android.graphics.Rect bounds = new android.graphics.Rect(rect);
+                bounds.top = bounds.top <= gridTop + px(24) ? 0 : bounds.top - px(48);
+                bounds.bottom += px(80);
+                return super.computeScrollDeltaToGetChildRectOnScreen(bounds);
+            }
+        };
         scroller.setFillViewport(true);
         scroller.setVerticalScrollBarEnabled(false);
         scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -518,15 +528,21 @@ public class MainActivity extends Activity {
         tileH = h;
 
         List<String> apps = appList(pm);
+        // Bottom tiles: Play Store, the inputs, Settings and Add app. More than six wrap onto a second
+        // row, like the apps, so a TV with four HDMI ports and an antenna shows them all.
+        boolean store = !apps.contains(PLAY_STORE) && launchIntent(pm, PLAY_STORE) != null;
+        List<TvInputInfo> inputs = visibleInputs();
+        int bottomTiles = (store ? 1 : 0) + inputs.size() + 2;
+        int bottomRows = (bottomTiles + PER_ROW - 1) / PER_ROW;
         // Apps fill rows of six. With more rows the grid starts higher, so up to two rows of apps and
         // the bottom row still fit on screen; past that the page scrolls.
         int launchable = 0;
         for (String pkg : apps) if (launchIntent(pm, pkg) != null) launchable++;
         int rows = Math.max(1, (launchable + PER_ROW - 1) / PER_ROW);
-        gridTop = Math.max(px(GRID_MIN_TOP), px(ROW1_TOP) - (rows - 1) * px(ROW_STEP));
-        int bottomTop = gridTop + rows * px(ROW_STEP);
+        gridTop = Math.max(px(GRID_MIN_TOP), px(ROW1_TOP) - (rows + bottomRows - 2) * px(ROW_STEP));
+        int bottomTop = gridTop + (rows + bottomRows - 1) * px(ROW_STEP);
         ((FrameLayout.LayoutParams) moveHint.getLayoutParams()).topMargin = gridTop - px(64);
-        root.setMinimumHeight(bottomTop + h + px(MARGIN));
+        root.setMinimumHeight(bottomTop + h + px(48));
 
         for (String pkg : apps) {
             Intent li = launchIntent(pm, pkg);
@@ -546,18 +562,20 @@ public class MainActivity extends Activity {
             addTile(root, pkg, label, banner, null, icon, gridX(i), gridY(i), w, h);
         }
 
-        // Bottom row: Play Store, HDMI inputs, Settings and Add app, six at most.
-        int col = 0;
-        boolean store = !apps.contains(PLAY_STORE) && launchIntent(pm, PLAY_STORE) != null;
-        List<TvInputInfo> inputs = hdmiInputs();
-        int room = PER_ROW - 2 - (store ? 1 : 0);
-        if (inputs.size() > room) inputs = inputs.subList(0, room);
-        if (store)
-            addTile(root, PLAY_STORE, "Play Store", null, LineIcon.PLAY, null, m + col++ * (w + g), bottomTop, w, h);
-        for (TvInputInfo in : inputs)
-            addTile(root, in.getId(), inputLabel(in), null, LineIcon.HDMI, null, m + col++ * (w + g), bottomTop, w, h);
-        addTile(root, SETTINGS, Strings.t("Settings"), null, LineIcon.SETTINGS, null, m + col++ * (w + g), bottomTop, w, h);
-        addTile(root, ADD, Strings.t("Add app"), null, LineIcon.PLUS, null, m + col * (w + g), bottomTop, w, h);
+        // Use the same grid for apps and inputs. A fourth HDMI port can push Add app to the next row.
+        int slot = rows * PER_ROW;
+        if (store) {
+            addTile(root, PLAY_STORE, "Play Store", null, LineIcon.PLAY, null, gridX(slot), gridY(slot), w, h);
+            slot++;
+        }
+        for (TvInputInfo in : inputs) {
+            int[] icon = in.getType() == TvInputInfo.TYPE_TUNER ? LineIcon.PICTURE : LineIcon.HDMI;
+            addTile(root, in.getId(), inputLabel(in), null, icon, null, gridX(slot), gridY(slot), w, h);
+            slot++;
+        }
+        addTile(root, SETTINGS, Strings.t("Settings"), null, LineIcon.SETTINGS, null, gridX(slot), gridY(slot), w, h);
+        slot++;
+        addTile(root, ADD, Strings.t("Add app"), null, LineIcon.PLUS, null, gridX(slot), gridY(slot), w, h);
 
         // Plain icons at the top right, level with the date: any settings shortcuts picked, then the
         // network icon. Added last, so the first app keeps first focus; Up from the apps reaches them.
@@ -653,7 +671,7 @@ public class MainActivity extends Activity {
         // the + tile, the inputs taken off the home screen.
         final Runnable menu = editable ? () -> showEditMenu(key)
                 : isInput(key) ? () -> showInputMenu(key)
-                : ADD.equals(key) && !hiddenInputs().isEmpty() ? this::showHiddenInputs : null;
+                : ADD.equals(key) && hasHiddenInputs ? this::showHiddenInputs : null;
         card.setOnKeyListener((v, code, ev) -> {
             boolean ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
                     || code == KeyEvent.KEYCODE_NUMPAD_ENTER;
@@ -691,6 +709,11 @@ public class MainActivity extends Activity {
             cp.topMargin = h + px(22);
             wrap.addView(caption, cp);
         }
+        // Move keeps focus on the same view. Wait until its new row has been laid out.
+        if (editable) wrap.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (t != oldT && key.equals(movingKey))
+                card.requestRectangleOnScreen(new android.graphics.Rect(0, 0, w, h));
+        });
         parent.addView(wrap, at(x, y, w, -2));
         tiles.add(card);
     }
@@ -815,6 +838,14 @@ public class MainActivity extends Activity {
     // Google TV's input player, that goes first, because some Google TVs ship com.android.tv as a stub
     // that starts fine but only says "Hello World!" (issue #5).
     private void openInput(String id) {
+        TvInputInfo in = inputById(id);
+        if (in != null && in.getType() == TvInputInfo.TYPE_TUNER) {
+            // Let Android choose its channel player. HDMI's explicit players may be stubs.
+            Intent channels = new Intent(Intent.ACTION_VIEW, TvContract.buildChannelsUriForInput(id));
+            try { startActivity(channels.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (Exception ignored) {}
+            return;
+        }
         Intent view = new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(id));
         List<Intent> tries = new ArrayList<>();
         ResolveInfo def = getPackageManager().resolveActivity(view, PackageManager.MATCH_DEFAULT_ONLY);
@@ -1239,14 +1270,18 @@ public class MainActivity extends Activity {
         List<String> labels = new ArrayList<>();
         Set<String> hidden = hiddenInputs();
         for (TvInputInfo in : allInputs()) {
-            if (!hidden.contains(in.getId())) continue;
+            if (!inputHidden(in, hidden)) continue;
             ids.add(in.getId());
             labels.add(inputLabel(in));
         }
         if (ids.isEmpty()) return;
         panel(Strings.t("Show hidden inputs"), labels, which -> {
             Set<String> now = hiddenInputs();
-            now.remove(ids.get(which));
+            String id = ids.get(which);
+            TvInputInfo input = inputById(id);
+            if (input != null && input.getType() == TvInputInfo.TYPE_TUNER)
+                prefs().edit().putBoolean("tuner:" + id, true).apply();
+            now.remove(id);
             saveHiddenInputs(now);
             focusedKey = ids.get(which);
             buildTiles();
@@ -1282,6 +1317,13 @@ public class MainActivity extends Activity {
             out.append(e.getKey()).append('=').append(e.getValue());
         }
         prefs().edit().putString(PREF_INPUT_NAMES, out.toString()).apply();
+    }
+
+    // Antenna tiles are optional. A TV with three HDMI ports keeps its existing layout.
+    private boolean inputHidden(TvInputInfo in, Set<String> hidden) {
+        return hidden.contains(in.getId()) || (in.getType() == TvInputInfo.TYPE_TUNER
+                && !"1".equals(prefs().getString(PREF_FAKE_INPUTS, null))
+                && !prefs().getBoolean("tuner:" + in.getId(), false));
     }
 
     private Set<String> hiddenInputs() {
@@ -1379,10 +1421,6 @@ public class MainActivity extends Activity {
                     lp.topMargin = gridY(i);
                     wrap.setLayoutParams(lp);
                 }
-                // Scroll along with it once it has moved.
-                final View card = tile(key);
-                card.post(() -> card.requestRectangleOnScreen(
-                        new android.graphics.Rect(0, 0, card.getWidth(), card.getHeight())));
             }
             return true;
         }
@@ -1404,29 +1442,43 @@ public class MainActivity extends Activity {
         return key.indexOf('/') > 0;
     }
 
-    // The TV's own HDMI inputs (not devices behind them), in order, skipping the ones taken off
-    // the home screen from the tile menu.
-    private List<TvInputInfo> hdmiInputs() {
+    // Show HDMI by default and any antenna the user chose from Add app.
+    private List<TvInputInfo> visibleInputs() {
         List<TvInputInfo> out = new ArrayList<>();
         Set<String> hidden = hiddenInputs();
-        for (TvInputInfo in : allInputs()) if (!hidden.contains(in.getId())) out.add(in);
-        return out.size() > MAX_INPUTS ? out.subList(0, MAX_INPUTS) : out;
+        hasHiddenInputs = false;
+        for (TvInputInfo in : allInputs()) {
+            if (inputHidden(in, hidden)) hasHiddenInputs = true;
+            else out.add(in);
+        }
+        return out;
     }
 
-    // HDMI inputs are what a home screen shows. install.sh's FAKE_INPUT=1 takes every TV input
-    // instead, so the tiles and their menus can be tested on an emulator that has no HDMI of its own.
-    private boolean countsAsInput(TvInputInfo in) {
-        boolean fake = "1".equals(prefs().getString(PREF_FAKE_INPUTS, null));
-        return (fake || in.getType() == TvInputInfo.TYPE_HDMI) && in.getParentId() == null && !in.isHidden(this);
-    }
-
-    // Every HDMI input the TV reports that isn't switched off in its own settings, hidden or not.
+    // Only offer a tuner supplied by the same system package as a physical HDMI port.
     private List<TvInputInfo> allInputs() {
         List<TvInputInfo> out = new ArrayList<>();
         TvInputManager tim = (TvInputManager) getSystemService(Context.TV_INPUT_SERVICE);
         if (tim == null) return out;
-        for (TvInputInfo in : tim.getTvInputList()) if (countsAsInput(in)) out.add(in);
-        Collections.sort(out, (a, b) -> a.getId().compareTo(b.getId()));
+        List<TvInputInfo> all = tim.getTvInputList();
+        boolean fake = "1".equals(prefs().getString(PREF_FAKE_INPUTS, null));
+        Set<String> providers = new HashSet<>();
+        for (TvInputInfo in : all) {
+            if (in.getType() == TvInputInfo.TYPE_HDMI && in.getParentId() == null
+                    && (in.getServiceInfo().applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0)
+                providers.add(in.getServiceInfo().packageName);
+        }
+        for (TvInputInfo in : all) {
+            if (in.getParentId() != null || in.isHidden(this)) continue;
+            if (fake || in.getType() == TvInputInfo.TYPE_HDMI) out.add(in);
+            else if (in.getType() == TvInputInfo.TYPE_TUNER && providers.contains(in.getServiceInfo().packageName)) {
+                Intent channels = new Intent(Intent.ACTION_VIEW, TvContract.buildChannelsUriForInput(in.getId()));
+                if (channels.resolveActivity(getPackageManager()) != null) out.add(in);
+            }
+        }
+        Collections.sort(out, (a, b) -> {
+            boolean ta = a.getType() == TvInputInfo.TYPE_TUNER, tb = b.getType() == TvInputInfo.TYPE_TUNER;
+            return ta == tb ? a.getId().compareTo(b.getId()) : ta ? -1 : 1;
+        });
         return out;
     }
 
@@ -1467,7 +1519,8 @@ public class MainActivity extends Activity {
         String custom = inputLabelOrNull(in.loadCustomLabel(this));
         if (custom != null) return custom;
         String label = inputLabelOrNull(in.loadLabel(this));
-        return label != null ? label : "HDMI";
+        if (label != null) return label;
+        return in.getType() == TvInputInfo.TYPE_TUNER ? Strings.t("TV") : "HDMI";
     }
 
     private static String inputLabelOrNull(CharSequence raw) {
