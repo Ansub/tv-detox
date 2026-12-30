@@ -24,7 +24,10 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Android SDK packages
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+        # The runner image already has both, and sdkmanager takes 5-12s just to say so.
+        run: |
+          [ -f "$ANDROID_HOME/platforms/android-34/android.jar" ] && [ -x "$ANDROID_HOME/build-tools/34.0.0/d8" ] \
+            || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" >/dev/null
       - name: Release signing key
         env:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE }}
