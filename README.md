@@ -148,7 +148,7 @@ Menus differ a bit by brand. If you're stuck, ask Claude or Codex: *"I have a \<
 <summary><b>Which TVs does it work on?</b></summary>
 <br>
 
-Android TV 9 (a real TV), 11 and 12, and Google TV 14 (also a real TCL TV, see [TCL notes](#tcl-notes)). Every change is tested automatically on Android TV 9 and 11 emulators.
+Android TV 9, 11, 12 and 14, and Google TV 14. Tests on real TVs include Android TV 9, an [Aiwa running Android TV 14](#ktc-aiwa-notes) and a [TCL running Google TV 14](#tcl-notes). Every change is tested automatically on Android TV 9 and 11 emulators.
 
 </details>
 
@@ -386,6 +386,45 @@ Tested on a OnePlus TV E00 (QLED, Android TV 11 with Google TV's home screen, 2.
 - `com.mediatek.*`, `com.oneplus.tv.factory`, `com.oneplus.tv.remote`: the remote's buttons, the input key, the tuner and HDMI.
 
 **Remote buttons.** If you turned Google TV's home screen off, the **Guide** and **All apps** keys do nothing, because they open it. That's expected.
+
+</details>
+
+<a id="ktc-aiwa-notes"></a>
+<details>
+<summary><b>Aiwa (KTC SMART TV) on Android TV 14</b></summary>
+<br>
+
+We tested one Aiwa TV that `supports.sh` identified as `KTC SMART TV` (MediaTek, 913 MB of RAM, Ethernet, port 5555). It used `com.google.android.tvlauncher`, so `install.sh` offered to turn off the original home screen. After a restart, TV Detox opened automatically and the apps in the table stayed off. We don't have comparable memory readings from before and after the cleanup.
+
+**Apps we turned off on this TV**
+
+Keep the ones you use. Some of these apps may show up as `review` in `candidates.sh` on your TV.
+
+| App | Package |
+|---|---|
+| Google TV sponsored row | `com.google.android.tvrecommendations` |
+| Google TV backdrop ads | `com.google.android.backdrop` |
+| Google TV, Play Movies | `com.google.android.videos` |
+| YouTube Music | `com.google.android.youtube.tvmusic` |
+| Play Games | `com.google.android.play.games` |
+| Google feedback | `com.google.android.feedback` |
+| HTML file viewer | `com.android.htmlviewer` |
+| Store demo | `fusion.android.tv.demo` |
+| ACR (measures what you watch, for ads) | `tv.anoki.acr.anokiacroptin` |
+| Pluto TV | `tv.pluto.android` |
+| Preinstalled games and browsers | `com.redbull.airrace`, `net.kidjo.app.android`, `com.seraphic.metaxplay`, `com.seraphic.openinet.pre` |
+
+**What we kept on**
+
+- **TV services.** Keep the MediaTek and KTC services for remote buttons, HDMI and the tuner enabled, along with the factory menu (`ktc.factorymenu.ui`). `candidates.sh` marks specific packages such as `com.mediatek.tv.service` and `com.mediatek.tvinput` as `never`. It lists the MediaTek store demo (`com.mediatek.MtkDemo`) as `safe`.
+- **Google TV setup** (`com.google.android.tungsten.setupwraith`). On this TV it saved the Wi-Fi network. Turning it off would erase that network. `install.sh` leaves it on if it saved a network or if the installer can't read the full Wi-Fi list, even with `YES_SETUP=1`.
+- **Streaming apps.** Keep the ones you use, including Mercado Play (`com.mercadolibre.android.mplay_tv`), Globoplay (`com.globo.globotv`) and HBO Max (`com.wbd.stream`, `com.hbo.hbonow`). Pass their package names to `install.sh` to put them on the home screen.
+
+**What happened after cleanup**
+
+- The TV turned FAST channels (`com.cltv.fast`) back on twice, so we left them on. Leave this package out of your `check.sh --fix` list if you see the same thing.
+- The TV asked for ADB authorization again after restarting. Select “Always allow” when reconnecting.
+- The Play Store asked us to sign in again (`AuthFailureError`), even though the account was still listed. Signing back in fixed it. We couldn't tell whether the cleanup caused it. You can use the keyboard in the Google TV app on your phone to enter your password.
 
 </details>
 
