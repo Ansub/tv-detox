@@ -77,8 +77,8 @@ public class MainActivity extends Activity {
     //  1. a list saved at install time:  am start -n com.ansub.tvhome/.MainActivity --es apps "pkg1,pkg2"
     //     (--es apps auto  goes back to 2; add --es stamp <unique> so it's applied only once, see saveConfig)
     //  2. apps.txt (built in as Apps.LIST), topped up with other TV apps installed on this TV.
-    // Missing apps are skipped. Topping up stops at six apps, but a chosen list can be any length:
-    // apps wrap into rows of six, like Apple TV, and the page scrolls down once they don't all fit.
+    // Missing apps are skipped. Topping up stops at the default row size, but a chosen list can be any length:
+    // apps wrap into rows, and the page scrolls down once they don't all fit.
     // On the TV, hold OK on an app (or press Menu) to move or remove it, or add another; that saves list 1.
     // A network tile always sits at the top right, level with the clock. Settings shortcuts can join
     // it there, off until picked the same way:
@@ -93,7 +93,13 @@ public class MainActivity extends Activity {
     private static final String ADD = "add";
     private static final String[] EDIT_ITEMS = {"Move", "Replace", "Remove from home", "App info", "Uninstall"};
     private static final String[] EDIT_ITEMS_SYSTEM = {"Move", "Replace", "Remove from home", "App info"};
-    private static final int PER_ROW = 6;
+    private static final int DEFAULT_COLUMNS = 6;
+    private static final String CUSTOMIZE = "Customize";
+    private static final String[] SIZES = {"Small", "Medium", "Large"};
+    private static final String[] SPACING = {"Compact", "Normal", "Wide"};
+    private static final int[] CLOCK_PX = {124, 176, 206};
+    private TextClock time;
+    private int columns, clockSize, spacing, rowStep, gap;
 
     // Settings shortcuts: name, label, icon. Tile keys are QUICK + name.
     private static final String QUICK = "quick:";
@@ -116,7 +122,7 @@ public class MainActivity extends Activity {
     private static final String TCL_SHOW_WINDOW = "com.tcl.settings.SHOW_WINDOW";
 
     // Layout is designed at 1920x1080 and scaled to the TV's real UI size by px().
-    private static final int MARGIN = 96, GAP = 44, RADIUS = 26;
+    private static final int MARGIN = 96, RADIUS = 26;
     // The focus lift: the tile grows, rises and brightens, then settles.
     // Long enough to read as motion, short enough that a run of d-pad presses never feels behind.
     private static final int FOCUS_MS = 180;
@@ -126,7 +132,7 @@ public class MainActivity extends Activity {
     private static final int ICON_TOP = 76, ICON_BUTTON = 72, ICON_SIZE = 40, ICON_GAP = 12; // level with the date
 
     // The Settings tile opens a small menu: the home screen's own settings, then the TV's.
-    private static final String[] SETTINGS_ITEMS = {"Wallpaper", "Brightness", "TV settings"};
+    private static final String[] SETTINGS_ITEMS = {"Wallpaper", "Brightness", CUSTOMIZE, "TV settings"};
     // Android TV 11 and later (Google TV too) has no Display page, but its "Display & Sound" page holds Picture.
     private static final String[] TV_DISPLAY_SOUND = {"com.android.tv.settings",
             "com.android.tv.settings.device.displaysound.DisplaySoundActivity"};
@@ -183,6 +189,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         saveConfig(getIntent());
+        columns = Math.max(4, Math.min(8, prefs().getInt("columns", DEFAULT_COLUMNS)));
+        spacing = Math.max(0, Math.min(2, prefs().getInt("spacing", 1)));
+        clockSize = Math.max(0, Math.min(2, prefs().getInt("clockSize", 1)));
         loadFonts();
         scale = getResources().getDisplayMetrics().widthPixels / 1920f;
         showWallpaper(wallpaper());
@@ -212,8 +221,8 @@ public class MainActivity extends Activity {
         TextClock date = clock(day, day, px(30), 0xA8FFFFFF, regular);
         // The clock follows the TV unless --es clock 12 or 24 says otherwise.
         String clockPref = prefs().getString(PREF_CLOCK, null);
-        TextClock time = clock("24".equals(clockPref) ? "H:mm" : "h:mm", "12".equals(clockPref) ? "h:mm" : "H:mm",
-                px(176), Color.WHITE, semibold);
+        time = clock("24".equals(clockPref) ? "H:mm" : "h:mm", "12".equals(clockPref) ? "h:mm" : "H:mm",
+                px(CLOCK_PX[clockSize]), Color.WHITE, semibold);
         time.setLetterSpacing(-0.028f);
         time.setFontFeatureSettings("tnum");
         time.setIncludeFontPadding(false);
@@ -351,7 +360,7 @@ public class MainActivity extends Activity {
             // Top up with other TV apps people installed (or updated), skipping launchers and system tools.
             Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
             for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
-                if (out.size() >= PER_ROW) break;
+                if (out.size() >= DEFAULT_COLUMNS) break;
                 String p = ri.activityInfo.packageName;
                 int flags = ri.activityInfo.applicationInfo.flags;
                 boolean stockSystem = (flags & ApplicationInfo.FLAG_SYSTEM) != 0
@@ -517,28 +526,30 @@ public class MainActivity extends Activity {
         moveHint.setVisibility(View.GONE);
 
         PackageManager pm = getPackageManager();
-        int m = px(MARGIN), g = px(GAP);
-        int w = (getResources().getDisplayMetrics().widthPixels - 2 * m - g * (PER_ROW - 1)) / PER_ROW;
+        int m = px(MARGIN);
+        gap = px(24 + 20 * spacing);
+        int w = HomeGrid.width(getResources().getDisplayMetrics().widthPixels - 2 * m, columns, gap);
         int h = w * 9 / 16;
         tileW = w;
         tileH = h;
+        // Tall banners need room below for the focused caption, even at four columns.
+        rowStep = Math.max(px(ROW_STEP), h + px(88));
 
         List<String> apps = appList(pm);
-        // Bottom tiles: Play Store, the inputs, Settings and Add app. More than six wrap onto a second
+        // Bottom tiles: Play Store, the inputs, Settings and Add app. Extra shortcuts wrap onto a second
         // row, like the apps, so a TV with four HDMI ports and an antenna shows them all.
         boolean store = !apps.contains(PLAY_STORE) && launchIntent(pm, PLAY_STORE) != null;
         List<TvInputInfo> inputs = visibleInputs();
         List<Integer> quick = quickList();
         boolean gear = quick.contains(Arrays.asList(QUICK_NAMES).indexOf(SETTINGS));
         int bottomTiles = (store ? 1 : 0) + inputs.size() + (gear ? 1 : 2);
-        int bottomRows = (bottomTiles + PER_ROW - 1) / PER_ROW;
-        // Apps fill rows of six. With more rows the grid starts higher, so up to two rows of apps and
-        // the bottom row still fit on screen; past that the page scrolls.
+        int bottomRows = (bottomTiles + columns - 1) / columns;
+        // More rows move the grid up until it reaches the header, then the page scrolls.
         int launchable = 0;
         for (String pkg : apps) if (launchIntent(pm, pkg) != null) launchable++;
-        int rows = Math.max(1, (launchable + PER_ROW - 1) / PER_ROW);
-        gridTop = Math.max(px(GRID_MIN_TOP), px(ROW1_TOP) - (rows + bottomRows - 2) * px(ROW_STEP)) - px(HEADER);
-        int bottomTop = gridTop + (rows + bottomRows - 1) * px(ROW_STEP);
+        int rows = Math.max(1, (launchable + columns - 1) / columns);
+        gridTop = Math.max(px(GRID_MIN_TOP), px(ROW1_TOP) - (rows + bottomRows - 2) * rowStep) - px(HEADER);
+        int bottomTop = gridTop + (rows + bottomRows - 1) * rowStep;
         ((FrameLayout.LayoutParams) moveHint.getLayoutParams()).topMargin = gridTop - px(64);
         root.setMinimumHeight(bottomTop + h + px(48));
 
@@ -561,7 +572,7 @@ public class MainActivity extends Activity {
         }
 
         // Use the same grid for apps and inputs. A fourth HDMI port can push Add app to the next row.
-        int slot = rows * PER_ROW;
+        int slot = rows * columns;
         if (store) {
             addTile(root, PLAY_STORE, "Play Store", null, LineIcon.PLAY, null, gridX(slot), gridY(slot), w, h);
             slot++;
@@ -624,12 +635,13 @@ public class MainActivity extends Activity {
             if (lineIcon != null) iv.setImageDrawable(new LineIcon(lineIcon));
             else if (appIcon != null) iv.setImageDrawable(fit(appIcon, size, size));
             inner.addView(iv, new LinearLayout.LayoutParams(size, size));
-            TextView t = text(px(24), 0xE0FFFFFF, regular);
+            TextView t = text(Math.min(px(24), w / 8), 0xE0FFFFFF, regular);
             t.setText(label);
             t.setSingleLine(true);
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(px(16), 0, px(16), 0);
+            int pad = px(columns > DEFAULT_COLUMNS ? 8 : 16);
+            t.setPadding(pad, 0, pad, 0);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.topMargin = px(12);
             inner.addView(t, lp);
@@ -655,7 +667,7 @@ public class MainActivity extends Activity {
             if (has) focusedKey = key;
             focusOutline((FrameLayout) v, has);
             lift(v, bg, has, glass ? 0x13FFFFFF : 0xFF1E1A1C, glass ? 0x38FFFFFF : 0xFF1E1A1C,
-                    px(RADIUS), 1.25f);
+                    px(RADIUS), HomeGrid.zoom(w, h, gap, px(24)));
             if (caption != null) {
                 caption.animate().cancel();
                 if (has) {
@@ -813,6 +825,70 @@ public class MainActivity extends Activity {
         return iv;
     }
 
+    private List<String> translated(String... keys) {
+        List<String> labels = new ArrayList<>();
+        for (String key : keys) labels.add(Strings.t(key));
+        return labels;
+    }
+
+    // Arrow keys preview the selected value. Only OK writes it to app preferences.
+    private void showAppearance() {
+        String count = Strings.t("Tiles per row");
+        String size = Strings.t("Clock size");
+        String space = Strings.t("Tile spacing");
+        panel(Strings.t(CUSTOMIZE), Arrays.asList(
+                count + "   ·   " + columns,
+                size + "   ·   " + Strings.t(SIZES[clockSize]),
+                space + "   ·   " + Strings.t(SPACING[spacing]),
+                Strings.t("Reset layout")), which -> {
+            switch (which) {
+                case 0:
+                    appearanceChoice(count, Arrays.asList("4", "5", "6", "7", "8"),
+                            columns - 4, pos -> applyAppearance(pos + 4, clockSize, spacing));
+                    break;
+                case 1:
+                    appearanceChoice(size, translated(SIZES),
+                            clockSize, pos -> applyAppearance(columns, pos, spacing));
+                    break;
+                case 2:
+                    appearanceChoice(space, translated(SPACING),
+                            spacing, pos -> applyAppearance(columns, clockSize, pos));
+                    break;
+                case 3:
+                    panel(Strings.t("Reset layout?"), translated("Cancel", "Reset layout"), pos -> {
+                        if (pos == 1) {
+                            applyAppearance(DEFAULT_COLUMNS, 1, 1);
+                            saveAppearance();
+                        } else showAppearance();
+                    });
+                    break;
+            }
+        });
+    }
+
+    private void appearanceChoice(String title, List<String> options, int selected, Pick apply) {
+        List<String> labels = new ArrayList<>(options);
+        labels.set(selected, labels.get(selected) + "    ✓");
+        panel(title, labels, null, 0, selected, apply, pos -> {
+            apply.at(pos);
+            saveAppearance();
+        });
+    }
+
+    private void applyAppearance(int count, int size, int space) {
+        boolean rebuild = count != columns || space != spacing;
+        columns = count;
+        spacing = space;
+        clockSize = size;
+        time.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(CLOCK_PX[size]));
+        if (rebuild) buildTiles();
+    }
+
+    private void saveAppearance() {
+        prefs().edit().putInt("columns", columns).putInt("spacing", spacing)
+                .putInt("clockSize", clockSize).apply();
+    }
+
     private void open(String key) {
         Intent i;
         if (ADD.equals(key)) {
@@ -827,6 +903,7 @@ public class MainActivity extends Activity {
             dropdown(tile(key), items, which -> {
                 if ("Wallpaper".equals(items[which])) showWallpapers();
                 else if ("Brightness".equals(items[which])) openBrightness();
+                else if (CUSTOMIZE.equals(items[which])) showAppearance();
                 else openTvSettings();
             });
             return;
@@ -1405,11 +1482,11 @@ public class MainActivity extends Activity {
 
     // Where app number i sits in the grid.
     private int gridX(int i) {
-        return px(MARGIN) + (i % PER_ROW) * (tileW + px(GAP));
+        return px(MARGIN) + (i % columns) * (tileW + gap);
     }
 
     private int gridY(int i) {
-        return gridTop + (i / PER_ROW) * px(ROW_STEP);
+        return gridTop + (i / columns) * rowStep;
     }
 
     private View tile(String key) {
@@ -1432,7 +1509,7 @@ public class MainActivity extends Activity {
 
     private boolean moveKey(String key, int code, boolean ok, boolean down) {
         int step = code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : code == KeyEvent.KEYCODE_DPAD_RIGHT ? 1
-                : code == KeyEvent.KEYCODE_DPAD_UP ? -PER_ROW : code == KeyEvent.KEYCODE_DPAD_DOWN ? PER_ROW : 0;
+                : code == KeyEvent.KEYCODE_DPAD_UP ? -columns : code == KeyEvent.KEYCODE_DPAD_DOWN ? columns : 0;
         if (step != 0) {
             int from = rowApps.indexOf(key), to = from + step;
             if (down && to >= 0 && to < rowApps.size()) {

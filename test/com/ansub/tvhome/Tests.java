@@ -20,6 +20,7 @@ public final class Tests {
     }
 
     public static void main(String[] args) {
+        grid();
         labels();
         strings();
         wallpapers();
@@ -28,6 +29,27 @@ public final class Tests {
             System.exit(1);
         }
         System.out.println("All checks passed.");
+    }
+
+    static void grid() {
+        equal(HomeGrid.width(1152, 6, 29), 167, "default tile width at 720p");
+        equal(HomeGrid.width(1152, 7, 29), 139, "seven tiles per row at 720p");
+        for (int screen : new int[]{1280, 1920, 3840}) {
+            float scale = screen / 1920f;
+            int available = screen - 2 * Math.round(96 * scale);
+            for (int columns = 4; columns <= 8; columns++) {
+                for (int spacing : new int[]{24, 44, 64}) {
+                    int gap = Math.round(spacing * scale);
+                    int width = HomeGrid.width(available, columns, gap);
+                    int height = width * 9 / 16;
+                    int unused = available - width * columns - gap * (columns - 1);
+                    check(unused >= 0 && unused < columns, "row fits available space");
+                    float grow = HomeGrid.zoom(width, height, gap, Math.round(24 * scale)) - 1;
+                    check(grow > 0 && grow * width / 2 < gap, "focus clears adjacent tile");
+                    check(grow * height / 2 < Math.round(28 * scale), "focus clears caption");
+                }
+            }
+        }
     }
 
     static void labels() {
@@ -63,6 +85,8 @@ public final class Tests {
             equal(Strings.t("Not a label"), "Not a label", "unknown label falls back to English");
             Locale.setDefault(new Locale("pt", "BR"));
             equal(Strings.t("Settings"), "Configurações", "language without a country table uses the language");
+            equal(Strings.t("Customize"), "Personalizar", "Portuguese layout menu");
+            equal(Strings.t("Tile spacing"), "Espaçamento", "Portuguese tile spacing");
             Locale.setDefault(Locale.TRADITIONAL_CHINESE);
             equal(Strings.t("Settings"), "設定", "zh-TW is Traditional Chinese");
             Locale.setDefault(new Locale.Builder().setLanguage("zh").setScript("Hant").setRegion("CN").build());
