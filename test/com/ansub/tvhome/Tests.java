@@ -1,5 +1,8 @@
 package com.ansub.tvhome;
 
+import android.content.SharedPreferences;
+
+import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.Locale;
 
@@ -21,6 +24,9 @@ public final class Tests {
 
     public static void main(String[] args) {
         grid();
+        iconTiles();
+        gridTop();
+        savedNumbers();
         labels();
         strings();
         wallpapers();
@@ -38,8 +44,8 @@ public final class Tests {
             float scale = screen / 1920f;
             int available = screen - 2 * Math.round(96 * scale);
             for (int columns = 4; columns <= 8; columns++) {
-                for (int spacing : new int[]{24, 44, 64}) {
-                    int gap = Math.round(spacing * scale);
+                for (int spacing = 0; spacing <= 2; spacing++) {
+                    int gap = HomeGrid.gap(spacing, scale);
                     int width = HomeGrid.width(available, columns, gap);
                     int height = width * 9 / 16;
                     int unused = available - width * columns - gap * (columns - 1);
@@ -50,6 +56,89 @@ public final class Tests {
                 }
             }
         }
+    }
+
+    // Tiles with an icon above the name: the name always has room for a full line, descenders included.
+    static void iconTiles() {
+        for (int screen : new int[]{1280, 1920, 3840}) {
+            float scale = screen / 1920f;
+            for (int columns = 4; columns <= 8; columns++) for (int spacing = 0; spacing <= 2; spacing++) {
+                int width = tileWidth(screen, columns, spacing), height = width * 9 / 16;
+                int text = HomeGrid.labelSize(width, scale);
+                for (int design : new int[]{44, 64}) { // line icon, app icon
+                    String what = design + "px icon, " + columns + " columns, spacing " + spacing + " at " + screen;
+                    int full = HomeGrid.px(design, scale), under = HomeGrid.px(12, scale);
+                    int icon = HomeGrid.shrink(full, full + under, height, text);
+                    int gap = HomeGrid.shrink(under, full + under, height, text);
+                    check(height - icon - gap >= 1.5f * text, what + ": name fits");
+                    check(icon == full || (icon < full && icon >= height * 0.3f), what + ": icon full size, or still a good part of the tile, got " + icon);
+                    check(gap > 0 && gap <= under, what + ": gap under the icon, got " + gap);
+                    if (columns <= 6) check(icon == full && gap == under, what + ": unchanged up to six columns");
+                }
+            }
+        }
+        equal(HomeGrid.shrink(64, 76, 90, 20), 41, "app icon at eight columns, wide, 1080p");
+    }
+
+    // Where the rows start: as low as usual, higher when that saves scrolling, never in the clock.
+    static void gridTop() {
+        for (int screen : new int[]{1280, 1920, 3840}) {
+            float scale = screen / 1920f;
+            int screenH = screen * 9 / 16, min = HomeGrid.px(400, scale);
+            for (int columns = 4; columns <= 8; columns++) for (int spacing = 0; spacing <= 2; spacing++) {
+                int height = tileWidth(screen, columns, spacing) * 9 / 16, step = HomeGrid.rowStep(height, scale);
+                for (int rows = 2; rows <= 8; rows++) { // always a row of apps and a row of shortcuts
+                    String what = rows + " rows, " + columns + " columns, spacing " + spacing + " at " + screen;
+                    int page = HomeGrid.pageHeight(rows, height, step, scale);
+                    int top = HomeGrid.top(rows, height, step, screenH, scale);
+                    int usual = HomeGrid.px(604, scale) - (rows - 2) * step;
+                    check(top >= min, what + ": clear of the clock");
+                    check(top + page <= screenH || top == min, what + ": scrolls only when it can't fit");
+                    if (usual >= min && usual + page <= screenH) equal(top, usual, what + ": usual place when it fits");
+                    if (rows == 2) check(top + page <= screenH, what + ": two rows never scroll");
+                    if (rows >= 4) check(top + page > screenH, what + ": four rows scroll");
+                }
+            }
+        }
+        equal(topAt1080(6, 2), 604, "six columns, two rows: default place");
+        equal(topAt1080(6, 3), 400, "six columns, three rows: default place");
+        equal(topAt1080(5, 2), 596, "five columns, two rows: up 8px instead of scrolling");
+        equal(topAt1080(4, 2), 496, "four columns, two rows: up 108px instead of scrolling");
+    }
+
+    private static int tileWidth(int screen, int columns, int spacing) {
+        float scale = screen / 1920f;
+        return HomeGrid.width(screen - 2 * HomeGrid.px(96, scale), columns, HomeGrid.gap(spacing, scale));
+    }
+
+    private static int topAt1080(int columns, int rows) {
+        int height = tileWidth(1920, columns, 1) * 9 / 16;
+        return HomeGrid.top(rows, height, HomeGrid.rowStep(height, 1f), 1080, 1f);
+    }
+
+    // Columns (4 to 8), spacing and clock size (0 to 2) as saved on the TV.
+    static void savedNumbers() {
+        equal(HomeGrid.saved(prefs(null), "columns", 6, 4, 8), 6, "columns not set");
+        equal(HomeGrid.saved(prefs(3), "columns", 6, 4, 8), 4, "too few columns");
+        equal(HomeGrid.saved(prefs(99), "columns", 6, 4, 8), 8, "too many columns");
+        for (int i = 4; i <= 8; i++) equal(HomeGrid.saved(prefs(i), "columns", 6, 4, 8), i, i + " columns kept");
+        equal(HomeGrid.saved(prefs("7"), "columns", 6, 4, 8), 6, "columns saved as text");
+        for (String key : new String[]{"spacing", "clockSize"}) {
+            equal(HomeGrid.saved(prefs(null), key, 1, 0, 2), 1, key + " not set");
+            equal(HomeGrid.saved(prefs(-1), key, 1, 0, 2), 0, key + " too low");
+            equal(HomeGrid.saved(prefs(3), key, 1, 0, 2), 2, key + " too high");
+            for (int i = 0; i <= 2; i++) equal(HomeGrid.saved(prefs(i), key, 1, 0, 2), i, key + " " + i + " kept");
+            equal(HomeGrid.saved(prefs(true), key, 1, 0, 2), 1, key + " saved as true");
+        }
+    }
+
+    // Preferences holding one value for every key. Like Android's, getInt throws on another type.
+    private static SharedPreferences prefs(Object value) {
+        return (SharedPreferences) Proxy.newProxyInstance(Tests.class.getClassLoader(),
+                new Class<?>[]{SharedPreferences.class}, (p, method, args) -> {
+                    if (!method.getName().equals("getInt")) throw new UnsupportedOperationException(method.getName());
+                    return value == null ? args[1] : (Integer) value;
+                });
     }
 
     static void labels() {
@@ -79,7 +168,16 @@ public final class Tests {
         try {
             Locale.setDefault(Locale.ENGLISH);
             equal(Strings.t("Settings"), "Settings", "English is the source");
+            Locale.setDefault(Locale.GERMAN);
+            equal(Strings.t("Large"), "Groß", "German clock size");
+            for (String typed : new String[]{"Large", "Normal", "Settings", "Network", "laptop", "Mum's box"})
+                equal(Strings.inputName(typed), typed, "typed input name stays as typed");
+            equal(Strings.inputName("Laptop"), "Laptop", "German preset");
             Locale.setDefault(Locale.FRENCH);
+            equal(Strings.inputName("Laptop"), "Ordinateur portable", "French preset");
+            equal(Strings.inputName("Soundbar"), "Barre de son", "French preset");
+            equal(Strings.inputName("Xbox"), "Xbox", "brand preset without a translation");
+            equal(Strings.inputName("Large"), "Large", "typed input name stays as typed in French");
             equal(Strings.t("Settings"), "Paramètres", "French");
             equal(Strings.t("Replace %s"), "Remplacer %s", "French keeps the placeholder");
             equal(Strings.t("Not a label"), "Not a label", "unknown label falls back to English");
@@ -100,12 +198,19 @@ public final class Tests {
         } finally {
             Locale.setDefault(before);
         }
-        // No table is longer than the English one (a shorter one falls back to English), and no label is blank.
-        int n = Strings.english().length;
+        // Every table has every label, in English's order as far as that can be checked, and none is blank.
+        int n = Strings.english().length, replace = Arrays.asList(Strings.english()).indexOf("Replace %s");
         for (java.util.Map.Entry<String, String[]> e : Strings.tables().entrySet()) {
-            check(e.getValue().length <= n, e.getKey() + " has more labels than English");
-            for (String label : e.getValue()) check(label != null && !label.trim().isEmpty(), e.getKey() + " has a blank label");
+            equal(e.getValue().length, n, e.getKey() + " has as many labels as English");
+            for (int i = 0; i < e.getValue().length; i++) {
+                String label = e.getValue()[i];
+                check(label != null && !label.trim().isEmpty(), e.getKey() + " has a blank label");
+                equal(label != null && label.contains("%s"), i == replace, e.getKey() + " placeholder in \"" + label + "\"");
+            }
         }
+        for (String label : Strings.tables().get("fr"))
+            check(label.indexOf('\u2019') < 0, "French uses a plain apostrophe: " + label);
+        check(new java.util.HashSet<>(Arrays.asList(Strings.english())).size() == n, "no English label twice");
         for (String label : Strings.english()) check(label != null && !label.trim().isEmpty(), "English has a blank label");
     }
 

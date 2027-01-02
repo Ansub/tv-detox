@@ -1,5 +1,6 @@
 package com.ansub.tvhome;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -16,6 +17,9 @@ final class Strings {
         "Customize", "Tiles per row", "Clock size", "Tile spacing", "Small", "Medium", "Large",
         "Compact", "Normal", "Wide", "Reset layout", "Cancel", "Reset layout?",
     };
+
+    // Names an input can be given with the remote alone: no keyboard, no typing.
+    static final String[] INPUT_PRESETS = {"TV", "PlayStation", "Xbox", "Switch", "Laptop", "PC", "Blu-ray", "Soundbar"};
 
     // Keyed by language ("de"), or language-country ("zh-TW") where a country writes it differently.
     private static final Map<String, String[]> LANGS = new HashMap<>();
@@ -49,7 +53,7 @@ final class Strings {
             "Déplacer", "Remplacer", "Retirer de l'accueil", "Désinstaller", "Infos sur l'app",
             "Utilisez les flèches pour la déplacer, puis appuyez sur OK", "Toutes les apps sont déjà là", "Ajouter une app", "Remplacer %s", "Fond d'écran", "Paramètres du téléviseur", "Luminosité",
             "Renommer", "Afficher les entrées masquées", "TV", "Ordinateur portable", "PC", "Blu-ray", "Barre de son", "Saisir un nom…",
-            "Personnaliser", "Tuiles par ligne", "Taille de l’horloge", "Espacement", "Petite", "Moyenne", "Grande",
+            "Personnaliser", "Tuiles par ligne", "Taille de l'horloge", "Espacement", "Petite", "Moyenne", "Grande",
             "Serré", "Normal", "Large", "Réinitialiser la disposition", "Annuler", "Réinitialiser la disposition ?",
         });
         LANGS.put("hi", new String[] {
@@ -85,14 +89,14 @@ final class Strings {
             "矢印キーで移動して、OK を押してください", "すべてのアプリが追加済みです", "アプリを追加", "%s を置き換え", "壁紙", "テレビの設定", "明るさ",
             "名前を変更", "非表示の入力を表示", "テレビ", "ノートパソコン", "パソコン", "ブルーレイ", "サウンドバー", "名前を入力…",
             "カスタマイズ", "1行のタイル数", "時計のサイズ", "タイルの間隔", "小", "中", "大",
-            "狭い", "標準", "広い", "レイアウトをリセット", "キャンセル", "レイアウトをリセットしますか？",
+            "狭い", "標準", "広い", "レイアウトをリセット", "キャンセル", "リセットしますか？",
         });
         LANGS.put("ko", new String[] {
             "설정", "앱 추가", "네트워크", "오프라인", "소리", "화면",
             "이동", "바꾸기", "홈에서 삭제", "제거", "앱 정보",
             "화살표로 옮긴 다음 OK를 누르세요", "모든 앱이 이미 있습니다", "앱 추가", "%s 바꾸기", "배경화면", "TV 설정", "밝기",
             "이름 변경", "숨긴 입력 표시", "TV", "노트북", "PC", "블루레이", "사운드바", "이름 입력…",
-            "맞춤설정", "한 줄의 타일 수", "시계 크기", "타일 간격", "작게", "중간", "크게",
+            "맞춤 설정", "한 줄의 타일 수", "시계 크기", "타일 간격", "작게", "중간", "크게",
             "좁게", "보통", "넓게", "레이아웃 초기화", "취소", "레이아웃을 초기화할까요?",
         });
         LANGS.put("nl", new String[] {
@@ -188,6 +192,11 @@ final class Strings {
         for (int i = 0; i < EN.length; i++)
             if (EN[i].equals(en)) return i < table.length ? table[i] : en;
         return en;
+    }
+
+    // An input's saved name: a preset follows the TV's language, a typed name stays as typed.
+    static String inputName(String saved) {
+        return Arrays.asList(INPUT_PRESETS).contains(saved) ? t(saved) : saved;
     }
 
     // The date above the clock: "Monday, 19 October" in English, the language's own order elsewhere.
