@@ -554,7 +554,7 @@ Use the remote. Hold **OK** on an app (or press **Menu**) to:
 - **App info**, for every app: force stop it, clear its cache or check its permissions. Apps that came with the TV can't be uninstalled, but from there you can turn them off.
 - **Uninstall** it, for apps you installed yourself. The TV asks you to confirm first.
 
-To add an app, pick the **Add app** tile in the bottom row. Add as many apps as you like: they wrap into rows of six, and the page scrolls once they don't all fit (more than twelve apps, or a second row of HDMI inputs). While it scrolls, the clock and the icons beside it stay at the top and the tiles slide under them. A small arrow at the bottom shows there's more below. Your changes are kept until you run `install.sh` with a new app list.
+To add an app, pick the **Add app** tile in the bottom row. Apps wrap into rows of six by default. The page scrolls when the apps and inputs no longer fit. While it scrolls, the clock and the icons beside it stay at the top and the tiles slide under them. A small arrow at the bottom shows there's more below. Your changes are kept until you run `install.sh` with a new app list.
 
 HDMI inputs wrap onto another row when needed, so the fourth port stays available. If your TV offers an antenna or cable tuner, hold **OK** on **Add app** to show it.
 
@@ -563,10 +563,20 @@ HDMI tiles work the same way. Hold **OK** on one to **Rename** it — TV, PlaySt
 </details>
 
 <details>
+<summary><b>Can I change the number of tiles per row or the clock size?</b></summary>
+<br>
+
+Open **Settings → Customize** with the remote. Choose four to eight tiles per row, change the clock size or adjust the spacing between tiles. Use the arrows to preview a change, **OK** to save it or **Back** to cancel.
+
+**Reset layout** restores six tiles per row, a medium clock and normal spacing. Your apps, their order, the wallpaper and input names stay the same.
+
+</details>
+
+<details>
 <summary><b>Can I change the background?</b></summary>
 <br>
 
-Yes. Pick the **Settings** tile, then **Wallpaper**. (**TV settings**, right under it, opens the TV's own settings.) There are fourteen gradients. Dark: Dusk (the default), Midnight, Plum, Forest, Graphite, Ocean and Ember. Bright: Sunset, Lagoon, Aurora, Coral, Iris, Meadow and Gold. The background changes as you move through the list; press **OK** to keep one, or **Back** to leave it as it was. They're colours only, no pictures, so every one is just as fast and uses the same memory.
+Yes. Pick the **Settings** tile, then **Wallpaper**. (**TV settings** opens the TV's own settings.) There are fourteen gradients. Dark: Dusk (the default), Midnight, Plum, Forest, Graphite, Ocean and Ember. Bright: Sunset, Lagoon, Aurora, Coral, Iris, Meadow and Gold. The background changes as you move through the list; press **OK** to keep one, or **Back** to leave it as it was. They're colours only, no pictures, so every one is just as fast and uses the same memory.
 
 </details>
 

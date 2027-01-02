@@ -77,8 +77,8 @@ public class MainActivity extends Activity {
     //  1. a list saved at install time:  am start -n com.ansub.tvhome/.MainActivity --es apps "pkg1,pkg2"
     //     (--es apps auto  goes back to 2; add --es stamp <unique> so it's applied only once, see saveConfig)
     //  2. apps.txt (built in as Apps.LIST), topped up with other TV apps installed on this TV.
-    // Missing apps are skipped. Topping up stops at six apps, but a chosen list can be any length:
-    // apps wrap into rows of six, like Apple TV, and the page scrolls down once they don't all fit.
+    // Missing apps are skipped. Topping up stops at the default row size, but a chosen list can be any length:
+    // apps wrap into rows, and the page scrolls down once they don't all fit.
     // On the TV, hold OK on an app (or press Menu) to move or remove it, or add another; that saves list 1.
     // A network tile always sits at the top right, level with the clock. Settings shortcuts can join
     // it there, off until picked the same way:
@@ -93,7 +93,13 @@ public class MainActivity extends Activity {
     private static final String ADD = "add";
     private static final String[] EDIT_ITEMS = {"Move", "Replace", "Remove from home", "App info", "Uninstall"};
     private static final String[] EDIT_ITEMS_SYSTEM = {"Move", "Replace", "Remove from home", "App info"};
-    private static final int PER_ROW = 6;
+    private static final int DEFAULT_COLUMNS = 6;
+    private static final String CUSTOMIZE = "Customize";
+    private static final String[] SIZES = {"Small", "Medium", "Large"};
+    private static final String[] SPACING = {"Compact", "Normal", "Wide"};
+    private static final int[] CLOCK_PX = {124, 176, 206};
+    private TextClock time;
+    private int columns, clockSize, spacing;
 
     // Settings shortcuts: name, label, icon. Tile keys are QUICK + name.
     private static final String QUICK = "quick:";
@@ -110,23 +116,20 @@ public class MainActivity extends Activity {
     // The throwaway input install.sh adds with FAKE_INPUT=1. It has no HDMI port behind it; it is
     // there so an emulator, which has no inputs of its own, still has a tile to test with.
     private static final String FAKE_INPUT_PKG = "com.ansub.fakeinput";
-    // Names an input can be given with the remote alone: no keyboard, no typing.
-    private static final String[] INPUT_PRESETS = {"TV", "PlayStation", "Xbox", "Switch", "Laptop", "PC", "Blu-ray", "Soundbar"};
     // TCL keeps its own Picture and Sound panels in a service; Android's Sound page is missing there.
     private static final String TCL_SHOW_WINDOW = "com.tcl.settings.SHOW_WINDOW";
 
     // Layout is designed at 1920x1080 and scaled to the TV's real UI size by px().
-    private static final int MARGIN = 96, GAP = 44, RADIUS = 26;
+    private static final int MARGIN = 96, RADIUS = 26;
+    private static final int LINE_ICON = 44, APP_ICON = 64, ICON_LABEL_GAP = 12; // on a tile without a banner
     // The focus lift: the tile grows, rises and brightens, then settles.
     // Long enough to read as motion, short enough that a run of d-pad presses never feels behind.
     private static final int FOCUS_MS = 180;
     private static final Interpolator FOCUS_EASE = new DecelerateInterpolator(1.8f);
-    private static final int ROW1_TOP = 604, ROW_STEP = 240;
-    private static final int GRID_MIN_TOP = 400; // more rows push the grid up, but not into the clock
     private static final int ICON_TOP = 76, ICON_BUTTON = 72, ICON_SIZE = 40, ICON_GAP = 12; // level with the date
 
     // The Settings tile opens a small menu: the home screen's own settings, then the TV's.
-    private static final String[] SETTINGS_ITEMS = {"Wallpaper", "Brightness", "TV settings"};
+    private static final String[] SETTINGS_ITEMS = {"Wallpaper", "Brightness", CUSTOMIZE, "TV settings"};
     // Android TV 11 and later (Google TV too) has no Display page, but its "Display & Sound" page holds Picture.
     private static final String[] TV_DISPLAY_SOUND = {"com.android.tv.settings",
             "com.android.tv.settings.device.displaysound.DisplaySoundActivity"};
@@ -141,7 +144,8 @@ public class MainActivity extends Activity {
     private FrameLayout moreBelow; // the scroll hint at the bottom
     private View shade; // the shadow under the clock bar, once the tiles have scrolled under it
     private boolean moreShown, shadeShown;
-    private int tileW, tileH, gridTop; // app grid geometry, set by buildTiles
+    private int gap, tileW, tileH, rowStep, gridTop; // app grid geometry, set by sizeGrid and layoutTiles
+    private int drawnW; // the tile width the banners and app icons were drawn for
     private final List<View> tiles = new ArrayList<>();
     private final Map<View, ValueAnimator> lifts = new WeakHashMap<>(); // a running focus fade per tile
     private boolean dirty = true;
@@ -183,6 +187,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         saveConfig(getIntent());
+        columns = HomeGrid.saved(prefs(), "columns", DEFAULT_COLUMNS, 4, 8);
+        spacing = HomeGrid.saved(prefs(), "spacing", 1, 0, 2);
+        clockSize = HomeGrid.saved(prefs(), "clockSize", 1, 0, 2);
         loadFonts();
         scale = getResources().getDisplayMetrics().widthPixels / 1920f;
         showWallpaper(wallpaper());
@@ -212,8 +219,8 @@ public class MainActivity extends Activity {
         TextClock date = clock(day, day, px(30), 0xA8FFFFFF, regular);
         // The clock follows the TV unless --es clock 12 or 24 says otherwise.
         String clockPref = prefs().getString(PREF_CLOCK, null);
-        TextClock time = clock("24".equals(clockPref) ? "H:mm" : "h:mm", "12".equals(clockPref) ? "h:mm" : "H:mm",
-                px(176), Color.WHITE, semibold);
+        time = clock("24".equals(clockPref) ? "H:mm" : "h:mm", "12".equals(clockPref) ? "h:mm" : "H:mm",
+                px(CLOCK_PX[clockSize]), Color.WHITE, semibold);
         time.setLetterSpacing(-0.028f);
         time.setFontFeatureSettings("tnum");
         time.setIncludeFontPadding(false);
@@ -230,7 +237,7 @@ public class MainActivity extends Activity {
         moveHint = text(px(24), 0xA8FFFFFF, regular);
         moveHint.setText(Strings.t("Use the arrows to move it, then press OK"));
         moveHint.setVisibility(View.GONE);
-        root.addView(moveHint, at(px(MARGIN), px(ROW1_TOP - 64 - HEADER), -2, -2));
+        root.addView(moveHint, at(px(MARGIN), 0, -2, -2)); // layoutTiles puts it above the apps
 
         // The page scrolls once the tiles don't all fit: a soft fade and a small arrow at the bottom say
         // there's more below, and go once you've reached it. They take no focus and draw nothing else.
@@ -351,7 +358,7 @@ public class MainActivity extends Activity {
             // Top up with other TV apps people installed (or updated), skipping launchers and system tools.
             Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
             for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
-                if (out.size() >= PER_ROW) break;
+                if (out.size() >= DEFAULT_COLUMNS) break;
                 String p = ri.activityInfo.packageName;
                 int flags = ri.activityInfo.applicationInfo.flags;
                 boolean stockSystem = (flags & ApplicationInfo.FLAG_SYSTEM) != 0
@@ -398,10 +405,11 @@ public class MainActivity extends Activity {
         else okDownKey = null; // an OK still held finishes in the window that took over
     }
 
-    // Rebuilds the tiles if apps changed, but only while Home is in front with no menu open and no
-    // app being moved; otherwise the next onResume, focus change or end of the move does it.
+    // Rebuilds the tiles if apps changed, or if a new layout was kept and the banners need drawing at
+    // their new size. Only while Home is in front with no menu open and no app being moved; otherwise
+    // the next onResume, focus change or end of the move does it.
     private void refreshApps() {
-        if (!dirty || !hasWindowFocus() || movingKey != null) return;
+        if ((!dirty && drawnW == tileW) || !hasWindowFocus() || movingKey != null) return;
         dirty = false;
         buildTiles();
     }
@@ -517,31 +525,10 @@ public class MainActivity extends Activity {
         moveHint.setVisibility(View.GONE);
 
         PackageManager pm = getPackageManager();
-        int m = px(MARGIN), g = px(GAP);
-        int w = (getResources().getDisplayMetrics().widthPixels - 2 * m - g * (PER_ROW - 1)) / PER_ROW;
-        int h = w * 9 / 16;
-        tileW = w;
-        tileH = h;
+        sizeGrid();
+        drawnW = tileW;
 
         List<String> apps = appList(pm);
-        // Bottom tiles: Play Store, the inputs, Settings and Add app. More than six wrap onto a second
-        // row, like the apps, so a TV with four HDMI ports and an antenna shows them all.
-        boolean store = !apps.contains(PLAY_STORE) && launchIntent(pm, PLAY_STORE) != null;
-        List<TvInputInfo> inputs = visibleInputs();
-        List<Integer> quick = quickList();
-        boolean gear = quick.contains(Arrays.asList(QUICK_NAMES).indexOf(SETTINGS));
-        int bottomTiles = (store ? 1 : 0) + inputs.size() + (gear ? 1 : 2);
-        int bottomRows = (bottomTiles + PER_ROW - 1) / PER_ROW;
-        // Apps fill rows of six. With more rows the grid starts higher, so up to two rows of apps and
-        // the bottom row still fit on screen; past that the page scrolls.
-        int launchable = 0;
-        for (String pkg : apps) if (launchIntent(pm, pkg) != null) launchable++;
-        int rows = Math.max(1, (launchable + PER_ROW - 1) / PER_ROW);
-        gridTop = Math.max(px(GRID_MIN_TOP), px(ROW1_TOP) - (rows + bottomRows - 2) * px(ROW_STEP)) - px(HEADER);
-        int bottomTop = gridTop + (rows + bottomRows - 1) * px(ROW_STEP);
-        ((FrameLayout.LayoutParams) moveHint.getLayoutParams()).topMargin = gridTop - px(64);
-        root.setMinimumHeight(bottomTop + h + px(48));
-
         for (String pkg : apps) {
             Intent li = launchIntent(pm, pkg);
             if (li == null) continue;
@@ -555,33 +542,29 @@ public class MainActivity extends Activity {
             // Apps without a TV banner get a plain tile with their normal icon.
             Drawable icon = null;
             if (banner == null) try { icon = pm.getApplicationIcon(pkg); } catch (Exception ignored) {}
-            int i = rowApps.size();
             rowApps.add(pkg);
-            addTile(root, pkg, label, banner, null, icon, gridX(i), gridY(i), w, h);
+            addTile(pkg, label, banner, null, icon);
         }
 
-        // Use the same grid for apps and inputs. A fourth HDMI port can push Add app to the next row.
-        int slot = rows * PER_ROW;
-        if (store) {
-            addTile(root, PLAY_STORE, "Play Store", null, LineIcon.PLAY, null, gridX(slot), gridY(slot), w, h);
-            slot++;
-        }
-        for (TvInputInfo in : inputs) {
+        // Bottom tiles: Play Store, the inputs, Settings and Add app. Extra shortcuts wrap onto a second
+        // row, like the apps, so a TV with four HDMI ports and an antenna shows them all.
+        if (!apps.contains(PLAY_STORE) && launchIntent(pm, PLAY_STORE) != null)
+            addTile(PLAY_STORE, "Play Store", null, LineIcon.PLAY, null);
+        for (TvInputInfo in : visibleInputs()) {
             int[] icon = in.getType() == TvInputInfo.TYPE_TUNER ? LineIcon.PICTURE : LineIcon.HDMI;
-            addTile(root, in.getId(), inputLabel(in), null, icon, null, gridX(slot), gridY(slot), w, h);
-            slot++;
+            addTile(in.getId(), inputLabel(in), null, icon, null);
         }
-        if (!gear) {
-            addTile(root, SETTINGS, Strings.t("Settings"), null, LineIcon.SETTINGS, null, gridX(slot), gridY(slot), w, h);
-            slot++;
-        }
-        addTile(root, ADD, Strings.t("Add app"), null, LineIcon.PLUS, null, gridX(slot), gridY(slot), w, h);
+        List<Integer> quick = quickList();
+        if (!quick.contains(Arrays.asList(QUICK_NAMES).indexOf(SETTINGS)))
+            addTile(SETTINGS, Strings.t("Settings"), null, LineIcon.SETTINGS, null);
+        addTile(ADD, Strings.t("Add app"), null, LineIcon.PLUS, null);
+        layoutTiles();
 
         // Plain icons at the top right, level with the date: any settings shortcuts picked, then the
         // network icon. Added last, so the first app keeps first focus; Up from the apps reaches them.
         int ib = px(ICON_BUTTON), ig = px(ICON_GAP);
         // The last icon's right edge lines up with the apps' (its focus circle sticks out past them).
-        int qx = getResources().getDisplayMetrics().widthPixels - m + (ib - px(ICON_SIZE)) / 2
+        int qx = getResources().getDisplayMetrics().widthPixels - px(MARGIN) + (ib - px(ICON_SIZE)) / 2
                 - (quick.size() + 1) * ib - quick.size() * ig;
         for (int q : quick) {
             addIcon(QUICK + QUICK_NAMES[q], Strings.t(QUICK_LABELS[q]), new LineIcon(QUICK_ICONS[q]), qx);
@@ -602,15 +585,70 @@ public class MainActivity extends Activity {
         else if (want != null && !tiles.isEmpty()) tiles.get(0).requestFocus();
     }
 
-    private void addTile(ViewGroup parent, final String key, String label, Drawable banner, int[] lineIcon, Drawable appIcon,
-                         int x, int y, int w, int h) {
+    // The tile size for the current columns and spacing.
+    private void sizeGrid() {
+        gap = HomeGrid.gap(spacing, scale);
+        tileW = HomeGrid.width(getResources().getDisplayMetrics().widthPixels - 2 * px(MARGIN), columns, gap);
+        tileH = tileW * 9 / 16;
+        rowStep = HomeGrid.rowStep(tileH, scale);
+    }
+
+    // Sizes and places the tiles: the apps, then the bottom tiles from a new row. Works on tiles already
+    // on screen too, so previewing a layout loads nothing and draws no banner again.
+    private void layoutTiles() {
+        List<View> grid = new ArrayList<>();
+        for (View t : tiles) if (t.getParent().getParent() == root) grid.add(t); // not the icons by the clock
+        int appRows = Math.max(1, (rowApps.size() + columns - 1) / columns);
+        int rows = appRows + (grid.size() - rowApps.size() + columns - 1) / columns;
+        gridTop = HomeGrid.top(rows, tileH, rowStep, getResources().getDisplayMetrics().heightPixels, scale) - px(HEADER);
+        ((FrameLayout.LayoutParams) moveHint.getLayoutParams()).topMargin = gridTop - px(64);
+        root.setMinimumHeight(gridTop + HomeGrid.pageHeight(rows, tileH, rowStep, scale));
+        int slot = appRows * columns;
+        for (View t : grid) {
+            int app = rowApps.indexOf(t.getTag()), i = app >= 0 ? app : slot++;
+            sizeTile((FrameLayout) t);
+            ((View) t.getParent()).setLayoutParams(at(gridX(i), gridY(i), tileW, -2));
+        }
+    }
+
+    private void sizeTile(FrameLayout card) {
+        card.setLayoutParams(new FrameLayout.LayoutParams(tileW, tileH));
+        if (card.getChildAt(0) instanceof LinearLayout) { // icon above label
+            LinearLayout inner = (LinearLayout) card.getChildAt(0);
+            ImageView iv = (ImageView) inner.getChildAt(0);
+            TextView t = (TextView) inner.getChildAt(1);
+            boolean line = iv.getDrawable() instanceof LineIcon;
+            iv.setLayoutParams(new LinearLayout.LayoutParams(iconSize(line), iconSize(line)));
+            t.setTextSize(TypedValue.COMPLEX_UNIT_PX, HomeGrid.labelSize(tileW, scale));
+            int pad = px(columns > DEFAULT_COLUMNS ? 8 : 16);
+            t.setPadding(pad, 0, pad, 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.topMargin = shrink(px(ICON_LABEL_GAP), line);
+            t.setLayoutParams(lp);
+        } else { // banner, with its caption underneath
+            ((FrameLayout) card.getParent()).getChildAt(1).setLayoutParams(at(0, tileH + px(28), tileW, -2));
+        }
+    }
+
+    private int iconSize(boolean line) {
+        return shrink(px(line ? LINE_ICON : APP_ICON), line);
+    }
+
+    private int shrink(int part, boolean line) {
+        return HomeGrid.shrink(part, px(line ? LINE_ICON : APP_ICON) + px(ICON_LABEL_GAP), tileH,
+                HomeGrid.labelSize(tileW, scale));
+    }
+
+    // layoutTiles gives the tile its size and place.
+    private void addTile(final String key, String label, Drawable banner, int[] lineIcon, Drawable appIcon) {
         FrameLayout card = new FrameLayout(this);
         final GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(px(RADIUS));
         if (banner != null) {
             bg.setColor(0xFF1E1A1C);
             ImageView iv = new ImageView(this);
-            iv.setImageDrawable(fit(banner, w, h));
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP); // fills the tile at any size while previewing
+            iv.setImageDrawable(fit(banner, tileW, tileH));
             card.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         } else {
             // Quiet "glass" tile: icon above label.
@@ -620,19 +658,15 @@ public class MainActivity extends Activity {
             inner.setOrientation(LinearLayout.VERTICAL);
             inner.setGravity(Gravity.CENTER);
             ImageView iv = new ImageView(this);
-            int size = lineIcon != null ? px(44) : px(64);
             if (lineIcon != null) iv.setImageDrawable(new LineIcon(lineIcon));
-            else if (appIcon != null) iv.setImageDrawable(fit(appIcon, size, size));
-            inner.addView(iv, new LinearLayout.LayoutParams(size, size));
-            TextView t = text(px(24), 0xE0FFFFFF, regular);
+            else if (appIcon != null) iv.setImageDrawable(fit(appIcon, iconSize(false), iconSize(false)));
+            inner.addView(iv);
+            TextView t = text(HomeGrid.labelSize(tileW, scale), 0xE0FFFFFF, regular);
             t.setText(label);
             t.setSingleLine(true);
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(px(16), 0, px(16), 0);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.topMargin = px(12);
-            inner.addView(t, lp);
+            inner.addView(t);
             card.addView(inner, new FrameLayout.LayoutParams(-1, -1));
         }
         card.setBackground(bg);
@@ -655,7 +689,7 @@ public class MainActivity extends Activity {
             if (has) focusedKey = key;
             focusOutline((FrameLayout) v, has);
             lift(v, bg, has, glass ? 0x13FFFFFF : 0xFF1E1A1C, glass ? 0x38FFFFFF : 0xFF1E1A1C,
-                    px(RADIUS), 1.25f);
+                    px(RADIUS), focusZoom());
             if (caption != null) {
                 caption.animate().cancel();
                 if (has) {
@@ -707,19 +741,19 @@ public class MainActivity extends Activity {
 
         FrameLayout wrap = new FrameLayout(this);
         wrap.setClipChildren(false);
-        wrap.addView(card, new FrameLayout.LayoutParams(w, h));
-        if (caption != null) {
-            FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(w, -2);
-            cp.topMargin = h + px(28);
-            wrap.addView(caption, cp);
-        }
+        wrap.addView(card);
+        if (caption != null) wrap.addView(caption);
         // Move keeps focus on the same view. Wait until its new row has been laid out.
         if (editable) wrap.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             if (t != oldT && key.equals(movingKey))
-                card.requestRectangleOnScreen(new android.graphics.Rect(0, 0, w, h));
+                card.requestRectangleOnScreen(new android.graphics.Rect(0, 0, tileW, tileH));
         });
-        parent.addView(wrap, at(x, y, w, -2));
+        root.addView(wrap);
         tiles.add(card);
+    }
+
+    private float focusZoom() {
+        return HomeGrid.zoom(tileW, tileH, gap, px(24));
     }
 
     private void focusOutline(FrameLayout card, boolean focused) {
@@ -813,6 +847,82 @@ public class MainActivity extends Activity {
         return iv;
     }
 
+    private List<String> translated(String... keys) {
+        List<String> labels = new ArrayList<>();
+        for (String key : keys) labels.add(Strings.t(key));
+        return labels;
+    }
+
+    // Arrow keys preview the selected value. Only OK writes it to app preferences.
+    private void showAppearance() {
+        String count = Strings.t("Tiles per row");
+        String size = Strings.t("Clock size");
+        String space = Strings.t("Tile spacing");
+        panel(Strings.t(CUSTOMIZE), Arrays.asList(
+                count + "   ·   " + columns,
+                size + "   ·   " + Strings.t(SIZES[clockSize]),
+                space + "   ·   " + Strings.t(SPACING[spacing]),
+                Strings.t("Reset layout")), which -> {
+            switch (which) {
+                case 0:
+                    appearanceChoice(count, Arrays.asList("4", "5", "6", "7", "8"),
+                            columns - 4, pos -> applyAppearance(pos + 4, clockSize, spacing));
+                    break;
+                case 1:
+                    appearanceChoice(size, translated(SIZES),
+                            clockSize, pos -> applyAppearance(columns, pos, spacing));
+                    break;
+                case 2:
+                    appearanceChoice(space, translated(SPACING),
+                            spacing, pos -> applyAppearance(columns, clockSize, pos));
+                    break;
+                case 3:
+                    panel(Strings.t("Reset layout?"), translated("Cancel", "Reset layout"), pos -> {
+                        if (pos == 0) return; // the same as Back
+                        applyAppearance(DEFAULT_COLUMNS, 1, 1);
+                        saveAppearance();
+                    });
+                    break;
+            }
+        });
+    }
+
+    private void appearanceChoice(String title, List<String> options, int selected, Pick apply) {
+        List<String> labels = new ArrayList<>(options);
+        labels.set(selected, labels.get(selected) + "    ✓");
+        panel(title, labels, null, 0, selected, apply, pos -> {
+            apply.at(pos);
+            saveAppearance();
+        });
+    }
+
+    // Moves the tiles already on screen, so holding an arrow in a menu stays quick. Once a new layout is
+    // kept and the menu has closed, refreshApps draws the banners again at their new size.
+    private void applyAppearance(int count, int size, int space) {
+        boolean grid = count != columns || space != spacing;
+        boolean clock = size != clockSize;
+        columns = count;
+        spacing = space;
+        clockSize = size;
+        if (clock) time.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(CLOCK_PX[size]));
+        if (!grid) return;
+        sizeGrid();
+        layoutTiles();
+        // The Settings tile behind the menu still has focus: keep its zoom right and the tile in view.
+        View f = tile(focusedKey);
+        if (f == null || !f.isFocused() || f.getParent().getParent() != root) return;
+        f.animate().cancel();
+        f.setScaleX(focusZoom());
+        f.setScaleY(focusZoom());
+        f.setTranslationZ(px(26));
+        f.post(() -> f.requestRectangleOnScreen(new android.graphics.Rect(0, 0, tileW, tileH), true));
+    }
+
+    private void saveAppearance() {
+        prefs().edit().putInt("columns", columns).putInt("spacing", spacing)
+                .putInt("clockSize", clockSize).apply();
+    }
+
     private void open(String key) {
         Intent i;
         if (ADD.equals(key)) {
@@ -827,6 +937,7 @@ public class MainActivity extends Activity {
             dropdown(tile(key), items, which -> {
                 if ("Wallpaper".equals(items[which])) showWallpapers();
                 else if ("Brightness".equals(items[which])) openBrightness();
+                else if (CUSTOMIZE.equals(items[which])) showAppearance();
                 else openTvSettings();
             });
             return;
@@ -1025,8 +1136,8 @@ public class MainActivity extends Activity {
 
     // A side panel in the home screen's own look: a title, then one row per choice, with the same
     // glass focus as the tiles. Back closes it. icon (or null) puts an icon of that size by each name.
-    // With preview, the list starts on selected and moving through it calls preview; Back calls it
-    // with selected again, to put things back.
+    // With preview, the list starts on selected and moving through it calls preview; closing it without
+    // a pick calls it with selected again, to put things back.
     private void panel(String title, final List<String> labels, final Icon icon, final int size,
                        final int selected, final Pick preview, final Pick pick) {
         final Dialog d = new Dialog(this, android.R.style.Theme_Material_Dialog_NoActionBar);
@@ -1036,7 +1147,7 @@ public class MainActivity extends Activity {
 
         TextView head = text(px(40), Color.WHITE, semibold);
         head.setText(title);
-        head.setSingleLine(true);
+        head.setMaxLines(2); // some languages need a second line
         head.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.setPadding(px(24), 0, px(24), 0);
         box.addView(head);
@@ -1073,7 +1184,9 @@ public class MainActivity extends Activity {
                 return t;
             }
         });
+        final boolean[] picked = {false};
         list.setOnItemClickListener((parent, v, pos, id) -> {
+            picked[0] = true;
             d.dismiss();
             pick.at(pos);
         });
@@ -1081,11 +1194,11 @@ public class MainActivity extends Activity {
             list.setSelection(selected);
             list.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
                 @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
-                    preview.at(pos);
+                    if (d.isShowing()) preview.at(pos);
                 }
                 @Override public void onNothingSelected(android.widget.AdapterView<?> p) {}
             });
-            d.setOnCancelListener(x -> preview.at(selected));
+            d.setOnDismissListener(x -> { if (!picked[0]) preview.at(selected); });
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1f);
         lp.topMargin = px(36);
@@ -1206,7 +1319,7 @@ public class MainActivity extends Activity {
         String own = tvInputLabel(in);
         List<String> names = new ArrayList<>();
         names.add(own);
-        for (String p : INPUT_PRESETS) if (!p.equals(own)) names.add(p);
+        for (String p : Strings.INPUT_PRESETS) if (!p.equals(own)) names.add(p);
         // Keep canonical preset names in storage so a language change also updates the tile.
         List<String> labels = new ArrayList<>();
         for (int i = 0; i < names.size(); i++) labels.add(i == 0 ? own : Strings.t(names.get(i)));
@@ -1405,11 +1518,11 @@ public class MainActivity extends Activity {
 
     // Where app number i sits in the grid.
     private int gridX(int i) {
-        return px(MARGIN) + (i % PER_ROW) * (tileW + px(GAP));
+        return px(MARGIN) + (i % columns) * (tileW + gap);
     }
 
     private int gridY(int i) {
-        return gridTop + (i / PER_ROW) * px(ROW_STEP);
+        return gridTop + (i / columns) * rowStep;
     }
 
     private View tile(String key) {
@@ -1432,7 +1545,7 @@ public class MainActivity extends Activity {
 
     private boolean moveKey(String key, int code, boolean ok, boolean down) {
         int step = code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : code == KeyEvent.KEYCODE_DPAD_RIGHT ? 1
-                : code == KeyEvent.KEYCODE_DPAD_UP ? -PER_ROW : code == KeyEvent.KEYCODE_DPAD_DOWN ? PER_ROW : 0;
+                : code == KeyEvent.KEYCODE_DPAD_UP ? -columns : code == KeyEvent.KEYCODE_DPAD_DOWN ? columns : 0;
         if (step != 0) {
             int from = rowApps.indexOf(key), to = from + step;
             if (down && to >= 0 && to < rowApps.size()) {
@@ -1536,7 +1649,7 @@ public class MainActivity extends Activity {
     // TV's own name (like "HDMI 1").
     private String inputLabel(TvInputInfo in) {
         String custom = inputNames().get(in.getId());
-        return custom != null ? Strings.t(custom) : tvInputLabel(in);
+        return custom != null ? Strings.inputName(custom) : tvInputLabel(in);
     }
 
     private String tvInputLabel(TvInputInfo in) {
@@ -1594,7 +1707,7 @@ public class MainActivity extends Activity {
     }
 
     private int px(int v) {
-        return Math.round(v * scale);
+        return HomeGrid.px(v, scale);
     }
 
     private TextClock clock(String f12, String f24, int px, int color, Typeface tf) {
